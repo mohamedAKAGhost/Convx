@@ -88,6 +88,61 @@ object StreamPlayerModel {
         return (clamped * durationMs).toLong().coerceIn(0L, durationMs)
     }
 
+    /** Pre-parsed lyrics lines cached once per track to avoid reparsing on every playback tick. */
+    data class ParsedLyrics(
+        val syncedEntries: List<LyricsEntry>,
+        val plainLines: List<String>,
+    ) {
+        val isEmpty: Boolean get() = syncedEntries.isEmpty() && plainLines.isEmpty()
+        val isSynced: Boolean get() = syncedEntries.isNotEmpty()
+    }
+
+    fun parseLyrics(rawLyrics: String?): ParsedLyrics {
+        if (rawLyrics.isNullOrBlank()) return ParsedLyrics(emptyList(), emptyList())
+        val syncedEntries = runCatching { LyricsUtils.parseLyrics(rawLyrics) }
+            .getOrDefault(emptyList())
+            .filter { it.text.isNotBlank() }
+        if (syncedEntries.isNotEmpty()) {
+            return ParsedLyrics(syncedEntries = syncedEntries, plainLines = emptyList())
+        }
+        val plainLines = rawLyrics.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        return ParsedLyrics(syncedEntries = emptyList(), plainLines = plainLines)
+    }
+
+    fun findActiveLineIndex(parsed: ParsedLyrics, positionMs: Long): Int {
+        if (parsed.syncedEntries.isEmpty()) return -1
+        return LyricsUtils.findCurrentLineIndex(parsed.syncedEntries, positionMs)
+            .coerceIn(0, parsed.syncedEntries.lastIndex)
+    }
+
+    fun buildLyricsPreview(
+        parsed: ParsedLyrics,
+        positionMs: Long,
+        maxUpcoming: Int = 3,
+    ): StreamLyricsPreview? {
+        if (parsed.isEmpty) return null
+        if (parsed.isSynced) {
+            val activeIndex = findActiveLineIndex(parsed, positionMs)
+            val upcoming = parsed.syncedEntries
+                .drop(activeIndex + 1)
+                .take(maxUpcoming.coerceAtLeast(0))
+                .map(LyricsEntry::text)
+            return StreamLyricsPreview(
+                currentLine = parsed.syncedEntries[activeIndex].text,
+                upcomingLines = upcoming,
+                isSynced = true,
+            )
+        }
+        return StreamLyricsPreview(
+            currentLine = parsed.plainLines.first(),
+            upcomingLines = parsed.plainLines.drop(1).take(maxUpcoming.coerceAtLeast(0)),
+            isSynced = false,
+        )
+    }
+
     /**
      * Extracts the active synced lyric line and upcoming lines for the preview card,
      * falling back to plain-text lines when lyrics are unsynced.
@@ -96,40 +151,7 @@ object StreamPlayerModel {
         rawLyrics: String?,
         positionMs: Long,
         maxUpcoming: Int = 3,
-    ): StreamLyricsPreview? {
-        if (rawLyrics.isNullOrBlank()) return null
-
-        val syncedEntries = runCatching { LyricsUtils.parseLyrics(rawLyrics) }
-            .getOrDefault(emptyList())
-            .filter { it.text.isNotBlank() }
-
-        if (syncedEntries.isNotEmpty()) {
-            val activeIndex = LyricsUtils.findCurrentLineIndex(syncedEntries, positionMs)
-                .coerceIn(0, syncedEntries.lastIndex)
-            val upcoming = syncedEntries
-                .drop(activeIndex + 1)
-                .take(maxUpcoming.coerceAtLeast(0))
-                .map(LyricsEntry::text)
-            return StreamLyricsPreview(
-                currentLine = syncedEntries[activeIndex].text,
-                upcomingLines = upcoming,
-                isSynced = true,
-            )
-        }
-
-        val plainLines = rawLyrics.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(1 + maxUpcoming.coerceAtLeast(0))
-            .toList()
-        if (plainLines.isEmpty()) return null
-
-        return StreamLyricsPreview(
-            currentLine = plainLines.first(),
-            upcomingLines = plainLines.drop(1),
-            isSynced = false,
-        )
-    }
+    ): StreamLyricsPreview? = buildLyricsPreview(parseLyrics(rawLyrics), positionMs, maxUpcoming)
 
     private fun rgbToHsl(argb: Int): FloatArray {
         val r = ((argb shr 16) and 0xFF) / 255f

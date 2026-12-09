@@ -7,6 +7,7 @@ package com.convx.music.ui.player
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -19,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -30,6 +32,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -41,13 +44,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -63,6 +71,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,7 +100,6 @@ import com.convx.music.extensions.toggleRepeatMode
 import com.convx.music.ui.component.BottomSheetState
 import com.convx.music.ui.component.LocalBottomSheetPageState
 import com.convx.music.ui.component.LocalMenuState
-import com.convx.music.ui.component.Lyrics
 import com.convx.music.ui.component.rememberBottomSheetState
 import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
 import com.convx.music.ui.ios.compat.Icon
@@ -547,6 +555,7 @@ fun StreamPlayer(
             StreamFullLyricsOverlay(
                 title = mediaMetadata?.title.orEmpty(),
                 artist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+                rawLyrics = currentLyrics?.lyrics,
                 isPlaying = isPlaying,
                 backgroundColor = lyricsCardColor,
                 onClose = { activeOverlay = StreamPlayerOverlay.NONE },
@@ -657,8 +666,8 @@ private fun StreamHeroArtwork(
                 scaleY = playbackScale
                 translationX = dragOffsetX.value * 0.45f
             }
-            .shadow(elevation = 18.dp, shape = ContinuousRoundedRectangle(12.dp), clip = false)
-            .clip(ContinuousRoundedRectangle(12.dp))
+            .shadow(elevation = 16.dp, shape = RoundedCornerShape(12.dp), clip = false)
+            .clip(RoundedCornerShape(12.dp))
             .background(Color.White.copy(alpha = 0.08f))
             .pointerInput(canSkipPrevious, canSkipNext) {
                 detectHorizontalDragGestures(
@@ -723,14 +732,18 @@ private fun StreamSeekBar(
     var scrubFraction by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(playerConnection, isPlaying) {
+        val player = playerConnection.player
+        durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        if (!isScrubbing) {
+            positionMs = player.currentPosition.coerceAtLeast(0L)
+        }
+        if (!isPlaying) return@LaunchedEffect
         while (isActive) {
-            val player = playerConnection.player
-            val currentDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
-            durationMs = currentDuration
+            delay(250L)
+            durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
             if (!isScrubbing) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
             }
-            delay(if (isPlaying) 250L else 600L)
         }
     }
 
@@ -956,23 +969,50 @@ private fun StreamLyricsPreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current
-    var positionMs by remember { mutableLongStateOf(0L) }
+    val parsed = remember(rawLyrics) { StreamPlayerModel.parseLyrics(rawLyrics) }
+    var activeIndex by remember(parsed) { mutableIntStateOf(if (parsed.isSynced) 0 else -1) }
 
-    LaunchedEffect(playerConnection, isPlaying, rawLyrics) {
-        if (playerConnection == null || rawLyrics.isNullOrBlank()) return@LaunchedEffect
+    LaunchedEffect(playerConnection, isPlaying, parsed) {
+        if (playerConnection == null || !parsed.isSynced) return@LaunchedEffect
+        activeIndex = StreamPlayerModel.findActiveLineIndex(
+            parsed,
+            playerConnection.player.currentPosition.coerceAtLeast(0L),
+        )
+        if (!isPlaying) return@LaunchedEffect
         while (isActive) {
-            positionMs = playerConnection.player.currentPosition.coerceAtLeast(0L)
-            delay(if (isPlaying) 450L else 1000L)
+            delay(250L)
+            val nextIndex = StreamPlayerModel.findActiveLineIndex(
+                parsed,
+                playerConnection.player.currentPosition.coerceAtLeast(0L),
+            )
+            if (nextIndex != activeIndex) {
+                activeIndex = nextIndex
+            }
         }
     }
 
-    val preview = remember(rawLyrics, positionMs) {
-        StreamPlayerModel.buildLyricsPreview(rawLyrics, positionMs, maxUpcoming = 3)
+    val preview = remember(parsed, activeIndex) {
+        if (parsed.isEmpty) {
+            null
+        } else if (parsed.isSynced) {
+            val safeIndex = activeIndex.coerceIn(0, parsed.syncedEntries.lastIndex)
+            StreamLyricsPreview(
+                currentLine = parsed.syncedEntries[safeIndex].text,
+                upcomingLines = parsed.syncedEntries.drop(safeIndex + 1).take(3).map { it.text },
+                isSynced = true,
+            )
+        } else {
+            StreamLyricsPreview(
+                currentLine = parsed.plainLines.first(),
+                upcomingLines = parsed.plainLines.drop(1).take(3),
+                isSynced = false,
+            )
+        }
     }
 
     Column(
         modifier = modifier
-            .clip(ContinuousRoundedRectangle(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(cardColor)
             .clickable(onClick = onExpand)
             .padding(18.dp),
@@ -1013,22 +1053,33 @@ private fun StreamLyricsPreviewCard(
                 fontWeight = FontWeight.Medium,
             )
         } else {
-            Text(
-                text = preview.currentLine,
-                color = Color.White,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 25.sp,
-            )
-            preview.upcomingLines.forEach { line ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = line,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 23.sp,
-                )
+            AnimatedContent(
+                targetState = preview,
+                transitionSpec = {
+                    (fadeIn(tween(240)) + slideInVertically(tween(260)) { it / 6 })
+                        .togetherWith(fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 6 })
+                },
+                label = "streamLyricsPreviewTransition",
+            ) { shown ->
+                Column {
+                    Text(
+                        text = shown.currentLine,
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 25.sp,
+                    )
+                    shown.upcomingLines.forEach { line ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = line,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 23.sp,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1038,12 +1089,54 @@ private fun StreamLyricsPreviewCard(
 private fun StreamFullLyricsOverlay(
     title: String,
     artist: String,
+    rawLyrics: String?,
     isPlaying: Boolean,
     backgroundColor: Color,
     onClose: () -> Unit,
     onTogglePlayPause: () -> Unit,
 ) {
     val playerConnection = LocalPlayerConnection.current
+    val haptic = LocalHapticFeedback.current
+    val parsed = remember(rawLyrics) { StreamPlayerModel.parseLyrics(rawLyrics) }
+    val listState = rememberLazyListState()
+
+    var activeIndex by remember(parsed) { mutableIntStateOf(if (parsed.isSynced) 0 else -1) }
+    var userScrolledAtMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            userScrolledAtMs = System.currentTimeMillis()
+        }
+    }
+
+    // Track active synced lyric line at 100ms while playing; only updates state when line index changes.
+    LaunchedEffect(playerConnection, isPlaying, parsed) {
+        if (playerConnection == null || !parsed.isSynced) return@LaunchedEffect
+        activeIndex = StreamPlayerModel.findActiveLineIndex(
+            parsed,
+            playerConnection.player.currentPosition.coerceAtLeast(0L),
+        )
+        if (!isPlaying) return@LaunchedEffect
+        while (isActive) {
+            delay(100L)
+            val nextIndex = StreamPlayerModel.findActiveLineIndex(
+                parsed,
+                playerConnection.player.currentPosition.coerceAtLeast(0L),
+            )
+            if (nextIndex != activeIndex) {
+                activeIndex = nextIndex
+            }
+        }
+    }
+
+    // Smoothly keep the active line comfortably in the upper-middle of the viewport.
+    LaunchedEffect(activeIndex) {
+        if (activeIndex < 0 || !parsed.isSynced) return@LaunchedEffect
+        if (System.currentTimeMillis() - userScrolledAtMs < 4_000L) return@LaunchedEffect
+        val viewportHeight = listState.layoutInfo.viewportSize.height
+        val targetOffset = -(viewportHeight * 0.28f).toInt()
+        listState.animateScrollToItem(index = activeIndex, scrollOffset = targetOffset)
+    }
 
     Column(
         modifier = Modifier
@@ -1090,10 +1183,97 @@ private fun StreamFullLyricsOverlay(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Lyrics(
-                sliderPositionProvider = { playerConnection?.player?.currentPosition ?: 0L },
-                showLyrics = true,
-                modifier = Modifier.fillMaxSize(),
+            when {
+                parsed.isEmpty -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.widget_no_lyrics),
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                parsed.isSynced -> {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            start = 24.dp,
+                            end = 24.dp,
+                            top = 48.dp,
+                            bottom = 140.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(
+                            items = parsed.syncedEntries,
+                            key = { index, entry -> "${index}_${entry.time}" },
+                        ) { index, entry ->
+                            val isActiveLine = index == activeIndex
+                            val isPassed = index < activeIndex
+                            StreamSyncedLyricLine(
+                                text = entry.text,
+                                isActive = isActiveLine,
+                                isPassed = isPassed,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    userScrolledAtMs = 0L
+                                    activeIndex = index
+                                    playerConnection?.player?.seekTo(entry.time)
+                                },
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(
+                            start = 24.dp,
+                            end = 24.dp,
+                            top = 24.dp,
+                            bottom = 100.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(
+                            items = parsed.plainLines,
+                            key = { index, _ -> index },
+                        ) { _, line ->
+                            Text(
+                                text = line,
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 29.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Smooth top & bottom edge fade matching the lyrics backdrop.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(listOf(backgroundColor, Color.Transparent)),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, backgroundColor)),
+                    ),
             )
         }
 
@@ -1109,4 +1289,49 @@ private fun StreamFullLyricsOverlay(
             )
         }
     }
+}
+
+@Composable
+private fun StreamSyncedLyricLine(
+    text: String,
+    isActive: Boolean,
+    isPassed: Boolean,
+    onClick: () -> Unit,
+) {
+    val targetAlpha = when {
+        isActive -> 1f
+        isPassed -> 0.52f
+        else -> 0.38f
+    }
+    val animatedAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 260),
+        label = "streamLyricAlpha",
+    )
+    val animatedScale by animateFloatAsState(
+        targetValue = if (isActive) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "streamLyricScale",
+    )
+
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = 23.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 31.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = animatedAlpha
+                scaleX = animatedScale
+                scaleY = animatedScale
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    )
 }

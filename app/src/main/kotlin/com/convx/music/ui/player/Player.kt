@@ -941,6 +941,14 @@ fun BottomSheetPlayer(
             }
         },
         background = {
+            if (useAppleMusicPlayer) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(StreamPlayerModel.BASE_DARK_ARGB)),
+                )
+                return@BottomSheet
+            }
             val glassConfig = LocalGlassEffectConfig.current
             // Only GLASS uses the full-screen capture and blur chain.
             // The V2 player uses a dark artwork tint to keep its bright controls legible.

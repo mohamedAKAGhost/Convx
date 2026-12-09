@@ -26,6 +26,8 @@ class ChunkedDataSource(private val upstream: DataSource) : DataSource {
     private var position = 0L
     private var remaining = C.LENGTH_UNSET.toLong()
     private var pieceLeft = 0L
+    private var totalContentLength: Long? = null
+    private var retriesAtPosition = 0
     private var opened = false
 
     override fun addTransferListener(transferListener: TransferListener) =
@@ -40,10 +42,11 @@ class ChunkedDataSource(private val upstream: DataSource) : DataSource {
         }
         position = dataSpec.position
         remaining = dataSpec.length
+        retriesAtPosition = 0
         val first = openPiece()
-        val total = upstream.contentRangeLength()
+        totalContentLength = upstream.contentRangeLength()
         val available = when {
-            total != null -> (total - dataSpec.position).coerceAtLeast(0L)
+            totalContentLength != null -> (totalContentLength!! - dataSpec.position).coerceAtLeast(0L)
             first < CHUNK_BYTES -> first
             else -> C.LENGTH_UNSET.toLong()
         }
@@ -78,11 +81,20 @@ class ChunkedDataSource(private val upstream: DataSource) : DataSource {
             }
             val read = upstream.read(buffer, offset, minOf(length.toLong(), pieceLeft).toInt())
             if (read == C.RESULT_END_OF_INPUT) {
-                if (pieceLeft > 0) return C.RESULT_END_OF_INPUT
                 upstream.close()
                 opened = false
+                val knownEnd = totalContentLength
+                val prematurelyClosed = pieceLeft > 0 &&
+                    (knownEnd == null || position < knownEnd) &&
+                    retriesAtPosition < MAX_REOPEN_RETRIES
+                if (prematurelyClosed) {
+                    retriesAtPosition++
+                    continue
+                }
+                if (pieceLeft > 0) return C.RESULT_END_OF_INPUT
                 continue
             }
+            retriesAtPosition = 0
             position += read
             pieceLeft -= read
             if (remaining != C.LENGTH_UNSET.toLong()) remaining -= read
@@ -105,12 +117,16 @@ class ChunkedDataSource(private val upstream: DataSource) : DataSource {
             opened = false
             spec = null
             pieceLeft = 0
+            totalContentLength = null
+            retriesAtPosition = 0
             remaining = C.LENGTH_UNSET.toLong()
         }
     }
 
     private companion object {
-        const val CHUNK_BYTES = 512L * 1024
+        // 4 MB avoids mid-track ~32s cutoffs from 512 KB chunk boundaries while staying bounded.
+        const val CHUNK_BYTES = 4L * 1024 * 1024
+        const val MAX_REOPEN_RETRIES = 2
     }
 }
 

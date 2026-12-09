@@ -275,22 +275,32 @@ private fun StreamMiniIconButton(
     }
 }
 
-/** Extracts the dominant artwork color on IO and derives a [StreamPlayerPalette]. */
+private val streamPaletteCache = android.util.LruCache<String, StreamPlayerPalette>(32)
+
+/** Extracts the dominant artwork color on IO (cached per URL) and derives a [StreamPlayerPalette]. */
 @Composable
 internal fun rememberStreamArtworkPalette(artworkUrl: String?): StreamPlayerPalette {
     val context = LocalContext.current
-    var palette by remember { mutableStateOf(StreamPlayerModel.derivePalette(null)) }
+    var palette by remember(artworkUrl) {
+        mutableStateOf(
+            artworkUrl?.let { streamPaletteCache.get(it) } ?: StreamPlayerModel.derivePalette(null),
+        )
+    }
 
     LaunchedEffect(artworkUrl) {
         if (artworkUrl.isNullOrBlank()) {
             palette = StreamPlayerModel.derivePalette(null)
             return@LaunchedEffect
         }
+        streamPaletteCache.get(artworkUrl)?.let { cached ->
+            palette = cached
+            return@LaunchedEffect
+        }
         val dominant = withContext(Dispatchers.IO) {
             runCatching {
                 val request = ImageRequest.Builder(context)
                     .data(artworkUrl)
-                    .size(160, 160)
+                    .size(96, 96)
                     .allowHardware(false)
                     .build()
                 val bitmap: Bitmap = context.imageLoader.execute(request).image?.toBitmap() ?: return@runCatching null
@@ -298,7 +308,9 @@ internal fun rememberStreamArtworkPalette(artworkUrl: String?): StreamPlayerPale
                 (extracted.vibrantSwatch ?: extracted.dominantSwatch ?: extracted.mutedSwatch)?.rgb
             }.getOrNull()
         }
-        palette = StreamPlayerModel.derivePalette(dominant)
+        val derived = StreamPlayerModel.derivePalette(dominant)
+        streamPaletteCache.put(artworkUrl, derived)
+        palette = derived
     }
 
     return palette

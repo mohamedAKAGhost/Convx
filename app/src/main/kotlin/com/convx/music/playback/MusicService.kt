@@ -3220,6 +3220,9 @@ class MusicService :
                 ChunkedDataSource.Factory(OkHttpDataSource.Factory(
                     OkHttpClient
                         .Builder()
+                        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                        .retryOnConnectionFailure(true)
                         .dns(object : Dns {
                             override fun lookup(hostname: String): List<InetAddress> {
                                 val addresses = Dns.SYSTEM.lookup(hostname)
