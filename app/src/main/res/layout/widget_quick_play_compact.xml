@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:theme="@style/Theme.Widget.Convx">
+
+    <ImageView
+        android:id="@+id/widget_qp_compact_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_card_preview"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
+
+        <ImageView
+            android:id="@+id/widget_qp_compact_album_art"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="10dp"
+            android:scaleType="centerCrop"
+            android:src="@mipmap/ic_launcher"
+            android:contentDescription="@string/album_art" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="8dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_qp_compact_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/not_playing"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="@color/widget_on_card"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/widget_qp_compact_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/tap_to_play"
+                android:textSize="12sp"
+                android:alpha="0.75"
+                android:textColor="@color/widget_on_card"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_qp_compact_like"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:padding="4dp"
+            android:alpha="0.9"
+            android:src="@drawable/ic_widget_heart_outline_nav"
+            android:contentDescription="@string/like" />
+
+        <ImageView
+            android:id="@+id/widget_qp_compact_prev"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:padding="4dp"
+            android:alpha="0.88"
+            android:src="@drawable/ic_widget_skip_previous"
+            android:contentDescription="@string/previous" />
+
+        <FrameLayout
+            android:id="@+id/widget_qp_compact_play_container"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/widget_quick_play_circle_light">
+
+            <ImageView
+                android:id="@+id/widget_qp_compact_play_pause"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_widget_play_dark"
+                android:contentDescription="@string/play_pause" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/widget_qp_compact_next"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:padding="4dp"
+            android:alpha="0.88"
+            android:src="@drawable/ic_widget_skip_next"
+            android:contentDescription="@string/next" />
+    </LinearLayout>
+</FrameLayout>

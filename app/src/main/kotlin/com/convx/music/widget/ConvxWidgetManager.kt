@@ -71,6 +71,9 @@ class ConvxWidgetManager @Inject constructor(
     private val configuredBackgrounds = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
+    private val recentArtworks = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     private val updateMutex = Mutex()
 
     suspend fun updateWidgets(
@@ -93,7 +96,16 @@ class ConvxWidgetManager @Inject constructor(
             )
             val lyricsWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, LyricsWidgetReceiver::class.java))
             val turntableWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, TurntableWidgetReceiver::class.java))
-            if (musicWidgetIds.isEmpty() && nowPlayingWidgetIds.isEmpty() && lyricsWidgetIds.isEmpty() && turntableWidgetIds.isEmpty()) {
+            val quickPlayWidgetIds = appWidgetManager.getAppWidgetIds(
+                ComponentName(context, QuickPlayWidgetReceiver::class.java),
+            )
+            if (
+                musicWidgetIds.isEmpty() &&
+                nowPlayingWidgetIds.isEmpty() &&
+                lyricsWidgetIds.isEmpty() &&
+                turntableWidgetIds.isEmpty() &&
+                quickPlayWidgetIds.isEmpty()
+            ) {
                 cachedArtworkUri = null
                 cachedAlbumArt = null
                 cachedCircularAlbumArt = null
@@ -173,6 +185,33 @@ class ConvxWidgetManager @Inject constructor(
                 )
                 turntableWidgetIds.forEach { widgetId ->
                     appWidgetManager.updateAppWidget(widgetId, turntableViews)
+                }
+            }
+
+            if (quickPlayWidgetIds.isNotEmpty()) {
+                val recentTracks = loadRecentTracks()
+                val recentArtBitmaps = loadRecentArtworks(recentTracks)
+                quickPlayWidgetIds.forEach { widgetId ->
+                    val options = appWidgetManager.getAppWidgetOptions(widgetId)
+                    val config = WidgetConfig.load(
+                        context,
+                        widgetId,
+                        QuickPlayWidgetModel.defaultConfig(),
+                    )
+                    appWidgetManager.updateAppWidget(
+                        widgetId,
+                        createQuickPlayRemoteViews(
+                            options = options,
+                            config = config,
+                            title = title,
+                            artist = artist,
+                            albumArt = albumArt,
+                            isPlaying = isPlaying,
+                            isLiked = isLiked,
+                            recentTracks = recentTracks,
+                            recentArtBitmaps = recentArtBitmaps,
+                        ),
+                    )
                 }
             }
         }
@@ -1035,6 +1074,258 @@ class ConvxWidgetManager @Inject constructor(
         return views
     }
 
+    private suspend fun loadRecentTracks(): List<QuickPlayRecentTrack> {
+        val events = runCatching {
+            database.recentEvents(QuickPlayWidgetModel.RECENT_QUERY_LIMIT).first()
+        }.getOrDefault(emptyList())
+        return QuickPlayWidgetModel.deduplicateRecentTracks(
+            tracks = events.map { event ->
+                val song = event.song
+                QuickPlayRecentTrack(
+                    songId = song.id,
+                    title = song.title,
+                    artist = song.artists.joinToString(", ") { it.name },
+                    artworkUri = song.thumbnailUrl,
+                )
+            },
+            limit = QuickPlayWidgetModel.MAX_RECENT_TRACKS,
+        )
+    }
+
+    private suspend fun loadRecentArtworks(
+        recentTracks: List<QuickPlayRecentTrack>,
+    ): Map<String, Bitmap> {
+        val result = LinkedHashMap<String, Bitmap>(recentTracks.size)
+        for (track in recentTracks) {
+            val uri = track.artworkUri ?: continue
+            val cached = recentArtworks.get(uri)
+            if (cached != null) {
+                result[track.songId] = cached
+                continue
+            }
+            val loaded = loadAlbumArt(uri, 180) ?: continue
+            val rounded = getRoundedCornerBitmap(loaded)
+            recentArtworks.put(uri, rounded)
+            result[track.songId] = rounded
+        }
+        return result
+    }
+
+    private fun createQuickPlayRemoteViews(
+        options: Bundle,
+        config: WidgetConfig,
+        title: String,
+        artist: String,
+        albumArt: Bitmap?,
+        isPlaying: Boolean,
+        isLiked: Boolean,
+        recentTracks: List<QuickPlayRecentTrack>,
+        recentArtBitmaps: Map<String, Bitmap>,
+    ): RemoteViews {
+        val card = cardSizeFor(options)
+        val build = { form: QuickPlayForm ->
+            buildQuickPlayForm(
+                form = form,
+                card = card,
+                config = config,
+                title = title,
+                artist = artist,
+                albumArt = albumArt,
+                isPlaying = isPlaying,
+                isLiked = isLiked,
+                recentTracks = recentTracks,
+                recentArtBitmaps = recentArtBitmaps,
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return RemoteViews(
+                QuickPlayForm.entries.associate { form ->
+                    SizeF(form.minWidthDp, form.minHeightDp) to build(form)
+                },
+            )
+        }
+
+        val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+        return build(QuickPlayWidgetModel.selectForm(minHeight))
+    }
+
+    private fun buildQuickPlayForm(
+        form: QuickPlayForm,
+        card: CardSize,
+        config: WidgetConfig,
+        title: String,
+        artist: String,
+        albumArt: Bitmap?,
+        isPlaying: Boolean,
+        isLiked: Boolean,
+        recentTracks: List<QuickPlayRecentTrack>,
+        recentArtBitmaps: Map<String, Bitmap>,
+    ): RemoteViews {
+        val layout = when (form) {
+            QuickPlayForm.COMPACT -> R.layout.widget_quick_play_compact
+            QuickPlayForm.EXPANDED -> R.layout.widget_quick_play_expanded
+        }
+        val views = RemoteViews(context.packageName, layout)
+        val isCompact = form == QuickPlayForm.COMPACT
+
+        val bgId = if (isCompact) R.id.widget_qp_compact_bg else R.id.widget_qp_exp_bg
+        val artId = if (isCompact) R.id.widget_qp_compact_album_art else R.id.widget_qp_exp_album_art
+        val titleId = if (isCompact) R.id.widget_qp_compact_title else R.id.widget_qp_exp_title
+        val artistId = if (isCompact) R.id.widget_qp_compact_artist else R.id.widget_qp_exp_artist
+        val likeId = if (isCompact) R.id.widget_qp_compact_like else R.id.widget_qp_exp_like
+        val prevId = if (isCompact) R.id.widget_qp_compact_prev else R.id.widget_qp_exp_prev
+        val playContainerId =
+            if (isCompact) R.id.widget_qp_compact_play_container else R.id.widget_qp_exp_play_container
+        val playIconId =
+            if (isCompact) R.id.widget_qp_compact_play_pause else R.id.widget_qp_exp_play_pause
+        val nextId = if (isCompact) R.id.widget_qp_compact_next else R.id.widget_qp_exp_next
+
+        val ink = onCardColorFor(config, albumArt)
+        val density = context.resources.displayMetrics.density
+        fun px(dp: Float) = (dp * density).toInt().coerceAtLeast(1)
+
+        views.setImageViewBitmap(
+            bgId,
+            loadConfiguredBackground(config, card)
+                ?: createCardBackground(config, albumArt, card),
+        )
+
+        if (config.showArtwork) {
+            views.setViewVisibility(artId, android.view.View.VISIBLE)
+            views.setImageViewBitmap(
+                artId,
+                albumArt?.let { getRoundedCornerBitmap(it) } ?: getRoundedDefaultIcon(),
+            )
+            views.setOnClickPendingIntent(artId, getOpenAppIntent())
+        } else {
+            views.setViewVisibility(artId, android.view.View.GONE)
+        }
+
+        views.setTextViewText(titleId, title)
+        views.setTextViewText(artistId, artist)
+        views.setTextColor(titleId, ink)
+        views.setTextColor(artistId, ink)
+
+        if (config.showLike) {
+            views.setViewVisibility(likeId, android.view.View.VISIBLE)
+            views.setImageViewResource(
+                likeId,
+                if (isLiked) R.drawable.ic_widget_heart_nav else R.drawable.ic_widget_heart_outline_nav,
+            )
+            tint(views, likeId, ink)
+            views.setOnClickPendingIntent(likeId, getLikeIntent())
+        } else {
+            views.setViewVisibility(likeId, android.view.View.GONE)
+        }
+
+        val transportVisibility =
+            if (config.showPrevNext) android.view.View.VISIBLE else android.view.View.GONE
+        views.setViewVisibility(prevId, transportVisibility)
+        views.setViewVisibility(nextId, transportVisibility)
+        if (config.showPrevNext) {
+            views.setImageViewBitmap(prevId, SfWidgetIcons.render(SfWidgetIcons.Previous, px(24f), ink))
+            views.setImageViewBitmap(nextId, SfWidgetIcons.render(SfWidgetIcons.Next, px(24f), ink))
+            views.setOnClickPendingIntent(prevId, getPreviousIntent())
+            views.setOnClickPendingIntent(nextId, getNextIntent())
+        }
+
+        // High-contrast circular play/pause button: light disc on dark cards, dark disc on light cards.
+        val isLightInk = ink == Color.WHITE
+        val playIconInk = if (isLightInk) Color.parseColor("#12100F") else Color.WHITE
+        views.setInt(
+            playContainerId,
+            "setBackgroundResource",
+            if (isLightInk) R.drawable.widget_quick_play_circle_light else R.drawable.widget_quick_play_circle_dark,
+        )
+        views.setImageViewBitmap(
+            playIconId,
+            SfWidgetIcons.render(if (isPlaying) SfWidgetIcons.Pause else SfWidgetIcons.Play, px(20f), playIconInk),
+        )
+        views.setOnClickPendingIntent(playContainerId, getPlayPauseIntent())
+        views.setOnClickPendingIntent(bgId, getOpenAppIntent())
+
+        if (form == QuickPlayForm.EXPANDED) {
+            bindQuickPlayRecentShelf(views, card, ink, recentTracks, recentArtBitmaps)
+        }
+
+        return views
+    }
+
+    private fun bindQuickPlayRecentShelf(
+        views: RemoteViews,
+        card: CardSize,
+        ink: Int,
+        recentTracks: List<QuickPlayRecentTrack>,
+        recentArtBitmaps: Map<String, Bitmap>,
+    ) {
+        val dividerColor =
+            if (ink == Color.WHITE) Color.argb(46, 255, 255, 255) else Color.argb(36, 18, 16, 15)
+        views.setInt(R.id.widget_qp_exp_divider, "setBackgroundColor", dividerColor)
+        views.setTextColor(R.id.widget_qp_exp_recent_header, ink)
+
+        if (recentTracks.isEmpty()) {
+            views.setViewVisibility(R.id.widget_qp_exp_recent_row, android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_qp_exp_recent_empty, android.view.View.VISIBLE)
+            views.setTextColor(R.id.widget_qp_exp_recent_empty, ink)
+            return
+        }
+
+        views.setViewVisibility(R.id.widget_qp_exp_recent_empty, android.view.View.GONE)
+        views.setViewVisibility(R.id.widget_qp_exp_recent_row, android.view.View.VISIBLE)
+
+        val defaultArt = getRoundedDefaultIcon()
+        val recentArtDp = computeRecentArtDp(card)
+
+        QUICK_PLAY_RECENT_SLOTS.forEachIndexed { index, slot ->
+            val track = recentTracks.getOrNull(index)
+            if (track == null) {
+                views.setViewVisibility(slot.containerId, android.view.View.INVISIBLE)
+                return@forEachIndexed
+            }
+            views.setViewVisibility(slot.containerId, android.view.View.VISIBLE)
+            views.setImageViewBitmap(slot.artId, recentArtBitmaps[track.songId] ?: defaultArt)
+            views.setTextViewText(slot.titleId, track.title)
+            views.setTextColor(slot.titleId, ink)
+            views.setOnClickPendingIntent(
+                slot.containerId,
+                getPlayRecentIntent(track.songId, index),
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutWidth(slot.artId, recentArtDp, TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(slot.artId, recentArtDp, TypedValue.COMPLEX_UNIT_DIP)
+            }
+        }
+    }
+
+    private fun computeRecentArtDp(card: CardSize): Float {
+        val density = context.resources.displayMetrics.density
+        val widthDp = card.width / density
+        val heightDp = card.height / density
+        val maxByHeight = heightDp - 102f
+        val maxByWidth = (widthDp - 48f) / QuickPlayWidgetModel.MAX_RECENT_TRACKS
+        return minOf(maxByHeight, maxByWidth).coerceIn(38f, 68f)
+    }
+
+    private fun getPlayRecentIntent(songId: String, slotIndex: Int): PendingIntent {
+        val intent = Intent(context, QuickPlayWidgetReceiver::class.java).apply {
+            action = QuickPlayWidgetReceiver.ACTION_PLAY_RECENT
+            putExtra(QuickPlayWidgetReceiver.EXTRA_SONG_ID, songId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            QUICK_PLAY_RECENT_REQUEST_CODE_BASE + slotIndex,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private data class RecentSlotIds(
+        val containerId: Int,
+        val artId: Int,
+        val titleId: Int,
+    )
+
     private fun getOpenAppIntent(): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
         return PendingIntent.getActivity(
@@ -1142,5 +1433,14 @@ class ConvxWidgetManager @Inject constructor(
 
         /** Card corner used before API 31, which has no launcher radius to read. */
         const val CARD_CORNER_DP = 16f
+
+        const val QUICK_PLAY_RECENT_REQUEST_CODE_BASE = 100
+
+        val QUICK_PLAY_RECENT_SLOTS = listOf(
+            RecentSlotIds(R.id.widget_qp_recent_item_0, R.id.widget_qp_recent_art_0, R.id.widget_qp_recent_title_0),
+            RecentSlotIds(R.id.widget_qp_recent_item_1, R.id.widget_qp_recent_art_1, R.id.widget_qp_recent_title_1),
+            RecentSlotIds(R.id.widget_qp_recent_item_2, R.id.widget_qp_recent_art_2, R.id.widget_qp_recent_title_2),
+            RecentSlotIds(R.id.widget_qp_recent_item_3, R.id.widget_qp_recent_art_3, R.id.widget_qp_recent_title_3),
+        )
     }
 }

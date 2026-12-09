@@ -564,6 +564,22 @@
                 android:resource="@xml/turntable_widget_info" />
         </receiver>
 
+        <!-- Quick Play Widget -->
+        <receiver
+            android:name=".widget.QuickPlayWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_quick_play">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.convx.music.widget.UPDATE_WIDGET" />
+                <action android:name="com.convx.music.widget.QUICK_PLAY_RECENT" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_play_widget_info" />
+        </receiver>
+
         <!-- Google Cast Options Provider -->
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"

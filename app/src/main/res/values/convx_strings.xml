@@ -728,6 +728,10 @@
     <string name="widget_cfg_show_like">Show like button</string>
     <string name="widget_cfg_done">Done</string>
     <string name="widget_no_lyrics">No lyrics available</string>
+    <string name="widget_quick_play">Quick Play</string>
+    <string name="widget_quick_play_description">Compact playback bar that expands into your recently played shelf</string>
+    <string name="widget_quick_play_recent_title">Recently played</string>
+    <string name="widget_quick_play_recent_empty">No recently played tracks yet</string>
 
     <!-- Player Client Settings -->
     <string name="player_client">Player client</string>

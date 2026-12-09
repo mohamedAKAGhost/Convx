@@ -80,11 +80,20 @@ class WidgetConfigActivity : ComponentActivity() {
                     color = AppTheme.colorScheme.background,
                 ) {
                     WidgetConfigScreen(
-                        initial = WidgetConfig.load(this, widgetId),
+                        initial = WidgetConfig.load(this, widgetId, defaultConfigForWidget()),
                         onConfirm = ::confirm,
                     )
                 }
             }
+        }
+    }
+
+    private fun defaultConfigForWidget(): WidgetConfig {
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+        return if (provider?.className == QuickPlayWidgetReceiver::class.java.name) {
+            QuickPlayWidgetModel.defaultConfig()
+        } else {
+            WidgetConfig()
         }
     }
 
@@ -93,11 +102,34 @@ class WidgetConfigActivity : ComponentActivity() {
 
     private fun confirm(config: WidgetConfig) {
         WidgetConfig.save(this, widgetId, config)
-        // Ask the service to repaint immediately so the widget doesn't sit on its
-        // placeholder layout until the next playback event.
-        NowPlayingWidgetReceiver.requestUpdate(this)
+        // Ask the service or widget provider to repaint immediately so the widget
+        // doesn't sit on its placeholder layout until the next playback event.
+        requestWidgetUpdate()
         setResult(Activity.RESULT_OK, resultIntent())
         finish()
+    }
+
+    private fun requestWidgetUpdate() {
+        if (com.convx.music.playback.MusicService.isRunning) {
+            runCatching {
+                startService(
+                    Intent(this, com.convx.music.playback.MusicService::class.java).apply {
+                        action = MusicWidgetReceiver.ACTION_UPDATE_WIDGET
+                    },
+                )
+            }
+            return
+        }
+        val manager = AppWidgetManager.getInstance(this)
+        val provider = manager.getAppWidgetInfo(widgetId)?.provider
+            ?: android.content.ComponentName(this, NowPlayingWidgetReceiver::class.java)
+        sendBroadcast(
+            Intent().apply {
+                component = provider
+                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(widgetId))
+            },
+        )
     }
 }
 

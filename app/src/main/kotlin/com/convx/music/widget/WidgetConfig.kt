@@ -46,18 +46,21 @@ data class WidgetConfig(
 
         private fun prefs(context: Context) = MMKV.mmkvWithID(FILE)
 
-        fun load(context: Context, widgetId: Int): WidgetConfig {
+        fun load(
+            context: Context,
+            widgetId: Int,
+            defaultConfig: WidgetConfig = WidgetConfig(),
+        ): WidgetConfig {
             val p = prefs(context)
-            val default = WidgetConfig()
             val backgroundName = p.decodeString(keyOf(widgetId, "bg"))
             return WidgetConfig(
                 background = backgroundName
                     ?.let { name -> WidgetBackground.entries.firstOrNull { it.name == name } }
-                    ?: default.background,
+                    ?: defaultConfig.background,
                 imageUri = p.decodeString(keyOf(widgetId, "image")),
-                showArtwork = p.decodeBool(keyOf(widgetId, "art"), default.showArtwork),
-                showPrevNext = p.decodeBool(keyOf(widgetId, "prevnext"), default.showPrevNext),
-                showLike = p.decodeBool(keyOf(widgetId, "like"), default.showLike),
+                showArtwork = p.decodeBool(keyOf(widgetId, "art"), defaultConfig.showArtwork),
+                showPrevNext = p.decodeBool(keyOf(widgetId, "prevnext"), defaultConfig.showPrevNext),
+                showLike = p.decodeBool(keyOf(widgetId, "like"), defaultConfig.showLike),
                 playlistId = p.decodeString(keyOf(widgetId, "playlist")),
             )
         }

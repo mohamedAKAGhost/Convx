@@ -218,6 +218,7 @@ import com.convx.music.playback.audio.SilenceDetectorAudioProcessor
 import com.convx.music.playback.audio.SpatialAudioProcessor
 import com.convx.music.playback.audio.VocalSuppressionAudioProcessor
 import com.convx.music.playback.queues.EmptyQueue
+import com.convx.music.playback.queues.ListQueue
 import com.convx.music.playback.queues.Queue
 import com.convx.music.playback.queues.YouTubeQueue
 import com.convx.music.playback.queues.filterExplicit
@@ -236,6 +237,8 @@ import com.convx.music.widget.ConvxWidgetManager
 import com.convx.music.widget.LyricsWidgetReceiver
 import com.convx.music.widget.MusicWidgetReceiver
 import com.convx.music.widget.NowPlayingWidgetReceiver
+import com.convx.music.widget.QuickPlayWidgetModel
+import com.convx.music.widget.QuickPlayWidgetReceiver
 import dagger.hilt.android.AndroidEntryPoint
 import kotlin.math.PI
 import kotlin.math.cos
@@ -4026,9 +4029,46 @@ class MusicService :
                 // A widget was just placed or resized; pick up the new widget set.
                 notificationUpdater.restartWidgetProgressTicker()
             }
+            QuickPlayWidgetReceiver.ACTION_PLAY_RECENT -> {
+                val songId = intent.getStringExtra(QuickPlayWidgetReceiver.EXTRA_SONG_ID)
+                if (!songId.isNullOrBlank()) {
+                    playRecentTrackFromWidget(songId)
+                }
+            }
         }
 
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun playRecentTrackFromWidget(songId: String) {
+        scope.launch(SilentHandler) {
+            val selection = withContext(Dispatchers.IO) {
+                val recentSongs = runCatching {
+                    database.recentEvents(QuickPlayWidgetModel.RECENT_QUERY_LIMIT).first()
+                        .map { it.song }
+                }.getOrDefault(emptyList())
+                val fallbackSong = if (recentSongs.none { it.id == songId }) {
+                    runCatching { database.song(songId).first() }.getOrNull()
+                } else {
+                    null
+                }
+                QuickPlayWidgetModel.buildRecentQueue(
+                    recentItems = recentSongs,
+                    selectedSongId = songId,
+                    songIdOf = { it.id },
+                    fallbackSelected = fallbackSong,
+                )
+            } ?: return@launch
+
+            playQueue(
+                queue = ListQueue(
+                    title = getString(R.string.widget_quick_play_recent_title),
+                    items = selection.items.map { it.toMediaItem() },
+                    startIndex = selection.startIndex,
+                ),
+                playWhenReady = true,
+            )
+        }
     }
 
     /**
