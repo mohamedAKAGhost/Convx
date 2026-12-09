@@ -1362,18 +1362,13 @@ class ConvxWidgetManager @Inject constructor(
         return minOf(maxByHeight, maxByWidth).coerceIn(42f, 72f)
     }
 
-    private fun getPlayRecentIntent(songId: String, slotIndex: Int): PendingIntent {
-        val intent = Intent(context, QuickPlayWidgetReceiver::class.java).apply {
-            action = QuickPlayWidgetReceiver.ACTION_PLAY_RECENT
+    private fun getPlayRecentIntent(songId: String, slotIndex: Int): PendingIntent =
+        serviceActionIntent(
+            action = QuickPlayWidgetReceiver.ACTION_PLAY_RECENT,
+            requestCode = QUICK_PLAY_RECENT_REQUEST_CODE_BASE + slotIndex,
+        ) {
             putExtra(QuickPlayWidgetReceiver.EXTRA_SONG_ID, songId)
         }
-        return PendingIntent.getBroadcast(
-            context,
-            QUICK_PLAY_RECENT_REQUEST_CODE_BASE + slotIndex,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
 
     private data class RecentSlotIds(
         val containerId: Int,
@@ -1390,50 +1385,45 @@ class ConvxWidgetManager @Inject constructor(
         )
     }
 
-    private fun getPlayPauseIntent(): PendingIntent {
-        val intent = Intent(context, MusicWidgetReceiver::class.java).apply {
-            action = MusicWidgetReceiver.ACTION_PLAY_PAUSE
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            1,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
+    private fun getPlayPauseIntent(): PendingIntent = serviceActionIntent(
+        action = MusicWidgetReceiver.ACTION_PLAY_PAUSE,
+        requestCode = 1,
+    )
 
-    private fun getNextIntent(): PendingIntent = broadcastToMusicWidget(
-        MusicWidgetReceiver.ACTION_NEXT,
+    private fun getNextIntent(): PendingIntent = serviceActionIntent(
+        action = MusicWidgetReceiver.ACTION_NEXT,
         requestCode = 5,
     )
 
-    private fun getPreviousIntent(): PendingIntent = broadcastToMusicWidget(
-        MusicWidgetReceiver.ACTION_PREVIOUS,
+    private fun getPreviousIntent(): PendingIntent = serviceActionIntent(
+        action = MusicWidgetReceiver.ACTION_PREVIOUS,
         requestCode = 6,
     )
 
-    private fun broadcastToMusicWidget(action: String, requestCode: Int): PendingIntent {
-        val intent = Intent(context, MusicWidgetReceiver::class.java).apply {
-            this.action = action
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
+    private fun getLikeIntent(): PendingIntent = serviceActionIntent(
+        action = MusicWidgetReceiver.ACTION_LIKE,
+        requestCode = 2,
+    )
 
-    private fun getLikeIntent(): PendingIntent {
-        val intent = Intent(context, MusicWidgetReceiver::class.java).apply {
-            action = MusicWidgetReceiver.ACTION_LIKE
+    /**
+     * Launches [MusicService] directly via foreground-service PendingIntent so Android 12+
+     * grants background foreground-service exemption on widget taps.
+     */
+    private fun serviceActionIntent(
+        action: String,
+        requestCode: Int,
+        configure: Intent.() -> Unit = {},
+    ): PendingIntent {
+        val intent = Intent(context, com.convx.music.playback.MusicService::class.java).apply {
+            this.action = action
+            configure()
         }
-        return PendingIntent.getBroadcast(
-            context,
-            2,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(context, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(context, requestCode, intent, flags)
+        }
     }
 
     private fun getTurntablePlayPauseIntent(): PendingIntent {

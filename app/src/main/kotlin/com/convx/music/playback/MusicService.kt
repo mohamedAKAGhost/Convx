@@ -1090,10 +1090,14 @@ class MusicService :
         }
     }
 
+    private var restorePersistentQueueJob: Job? = null
+    @Volatile private var explicitPlaybackRequested = false
+    @Volatile private var pendingWidgetPlayOnRestore = false
+
     private fun restorePersistentPlaybackState() {
         if (!dataStore.get(PersistentQueueKey, true)) return
 
-        persistenceScope.launch {
+        restorePersistentQueueJob = persistenceScope.launch {
             val snapshot = readPersistedPlaybackSnapshot() ?: return@launch
             scope.launch {
                 snapshot.automix?.let { savedAutomix ->
@@ -1107,13 +1111,17 @@ class MusicService :
 
                 val savedQueue = snapshot.queue ?: return@launch
                 playerInitialized.first { it }
-                if (isActive) {
+                if (isActive && !explicitPlaybackRequested) {
                     val restoredQueue = withContext(Dispatchers.IO) {
                         savedQueue.toQueue(database)
                     }
-                    playQueue(queue = restoredQueue, playWhenReady = false)
+                    if (!explicitPlaybackRequested) {
+                        val shouldPlay = pendingWidgetPlayOnRestore
+                        pendingWidgetPlayOnRestore = false
+                        playQueue(queue = restoredQueue, playWhenReady = shouldPlay)
+                    }
                 }
-            }
+            }.join()
         }
     }
 
@@ -4010,34 +4018,84 @@ class MusicService :
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
-                if (player.isPlaying) player.pause() else player.play()
-                notificationUpdater.updateWidgetUI(player.isPlaying)
+                handleWidgetPlayPause()
             }
             MusicWidgetReceiver.ACTION_LIKE -> {
                 toggleLike()
             }
             MusicWidgetReceiver.ACTION_NEXT -> {
-                player.seekToNext()
-                notificationUpdater.updateWidgetUI(player.isPlaying)
+                if (playerInitialized.value && player.mediaItemCount > 0) {
+                    if (player.playbackState == STATE_IDLE) player.prepare()
+                    player.seekToNext()
+                    player.play()
+                    notificationUpdater.updateWidgetUI(player.isPlaying)
+                }
             }
             MusicWidgetReceiver.ACTION_PREVIOUS -> {
-                player.seekToPrevious()
-                notificationUpdater.updateWidgetUI(player.isPlaying)
+                if (playerInitialized.value && player.mediaItemCount > 0) {
+                    if (player.playbackState == STATE_IDLE) player.prepare()
+                    player.seekToPrevious()
+                    player.play()
+                    notificationUpdater.updateWidgetUI(player.isPlaying)
+                }
             }
             MusicWidgetReceiver.ACTION_UPDATE_WIDGET -> {
-                notificationUpdater.updateWidgetUI(player.isPlaying)
+                notificationUpdater.updateWidgetUI(playerInitialized.value && player.isPlaying)
                 // A widget was just placed or resized; pick up the new widget set.
                 notificationUpdater.restartWidgetProgressTicker()
             }
             QuickPlayWidgetReceiver.ACTION_PLAY_RECENT -> {
                 val songId = intent.getStringExtra(QuickPlayWidgetReceiver.EXTRA_SONG_ID)
                 if (!songId.isNullOrBlank()) {
+                    explicitPlaybackRequested = true
                     playRecentTrackFromWidget(songId)
                 }
             }
         }
 
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun handleWidgetPlayPause() {
+        if (playerInitialized.value && player.isPlaying) {
+            player.pause()
+            notificationUpdater.updateWidgetUI(false)
+            return
+        }
+
+        if (playerInitialized.value && player.mediaItemCount > 0) {
+            if (player.playbackState == STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                player.prepare()
+            }
+            player.play()
+            notificationUpdater.updateWidgetUI(true)
+            return
+        }
+
+        // Cold start or empty queue: wait for persisted queue restore, or fall back to latest history track.
+        pendingWidgetPlayOnRestore = true
+        scope.launch(SilentHandler) {
+            playerInitialized.first { it }
+            restorePersistentQueueJob?.join()
+            if (player.mediaItemCount > 0) {
+                pendingWidgetPlayOnRestore = false
+                if (player.playbackState == STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                    player.prepare()
+                }
+                player.play()
+                notificationUpdater.updateWidgetUI(true)
+                return@launch
+            }
+
+            val latestSongId = withContext(Dispatchers.IO) {
+                runCatching { database.recentEvents(1).first().firstOrNull()?.song?.id }.getOrNull()
+            }
+            pendingWidgetPlayOnRestore = false
+            if (!latestSongId.isNullOrBlank()) {
+                explicitPlaybackRequested = true
+                playRecentTrackFromWidget(latestSongId)
+            }
+        }
     }
 
     private fun playRecentTrackFromWidget(songId: String) {
