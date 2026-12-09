@@ -1566,7 +1566,7 @@ fun BottomSheetPlayer(
         },
         collapsedContent = {
             if (useAppleMusicPlayer) {
-                AppleMiniPlayer(
+                StreamMiniPlayer(
                     progressState = remember(positionState, durationState) {
                         ProgressState(positionState, durationState)
                     }
@@ -1587,16 +1587,11 @@ fun BottomSheetPlayer(
                 LocalAppBackdrop provides playerBackdrop,
                 com.convx.music.ui.component.LocalPooledGlass provides null,
             ) {
-            PlayerV2(
-                state = state,
-                navController = navController,
-                modifier = Modifier,
-                showDiyStickers = showDiyStickers,
-                forcedOrientation = forcedOrientation,
-                isPreviewOnly = isPreviewOnly,
-                diyRootCoordinates = diyRootCoordinates,
-                onCoverShowingChange = { v17ShowingCover = it },
-            )
+                StreamPlayer(
+                    state = state,
+                    navController = navController,
+                    modifier = Modifier,
+                )
             }
             return@BottomSheet
         }

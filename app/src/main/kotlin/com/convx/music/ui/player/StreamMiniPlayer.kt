@@ -1,0 +1,305 @@
+/**
+ * Convx Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package com.convx.music.ui.player
+
+import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.palette.graphics.Palette
+import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.convx.music.LocalPlayerConnection
+import com.convx.music.R
+import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
+import com.convx.music.ui.ios.compat.Icon
+import com.convx.music.ui.ios.compat.Text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+/**
+ * Compact dark-tinted mini-player bar matching [StreamPlayer]:
+ * rounded artwork, swipe-to-skip track info, like & play/pause controls,
+ * and a slim bottom progress line drawn in the draw phase.
+ */
+@Composable
+fun StreamMiniPlayer(
+    progressState: ProgressState,
+    modifier: Modifier = Modifier,
+) {
+    val playerConnection = LocalPlayerConnection.current ?: return
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+    val isPlaying by playerConnection.isEffectivelyPlaying.collectAsStateWithLifecycle()
+    val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
+    val canSkipNext by playerConnection.canSkipNext.collectAsStateWithLifecycle()
+    val canSkipPrevious by playerConnection.canSkipPrevious.collectAsStateWithLifecycle()
+
+    val isLiked = currentSong?.song?.liked == true
+    val palette = rememberStreamArtworkPalette(mediaMetadata?.thumbnailUrl)
+    val animatedSurface by animateColorAsState(
+        targetValue = Color(palette.miniPlayerArgb),
+        animationSpec = tween(durationMillis = 450),
+        label = "streamMiniPlayerSurface",
+    )
+    val accentColor = Color(palette.accentColorArgb)
+
+    val swipeOffsetX = remember { Animatable(0f) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .height(58.dp)
+            .clip(ContinuousRoundedRectangle(10.dp))
+            .background(animatedSurface),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp, end = 10.dp, bottom = 2.dp),
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(mediaMetadata?.thumbnailUrl)
+                    .build(),
+                contentDescription = stringResource(R.string.album_art),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(ContinuousRoundedRectangle(6.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
+            )
+
+            Spacer(Modifier.width(10.dp))
+
+            Column(
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { translationX = swipeOffsetX.value * 0.35f }
+                    .pointerInput(canSkipNext, canSkipPrevious) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { _, dragAmount ->
+                                coroutineScope.launch {
+                                    swipeOffsetX.snapTo((swipeOffsetX.value + dragAmount).coerceIn(-160f, 160f))
+                                }
+                            },
+                            onDragEnd = {
+                                val delta = swipeOffsetX.value
+                                coroutineScope.launch {
+                                    if (abs(delta) > 72f) {
+                                        if (delta < 0f && canSkipNext) {
+                                            playerConnection.seekToNext()
+                                        } else if (delta > 0f && canSkipPrevious) {
+                                            playerConnection.seekToPrevious()
+                                        }
+                                    }
+                                    swipeOffsetX.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
+                            },
+                            onDragCancel = {
+                                coroutineScope.launch {
+                                    swipeOffsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                }
+                            },
+                        )
+                    },
+            ) {
+                Text(
+                    text = mediaMetadata?.title.orEmpty().ifBlank { stringResource(R.string.not_playing) },
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee(),
+                )
+                Text(
+                    text = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            StreamMiniIconButton(
+                onClick = playerConnection::toggleLike,
+                contentDescription = stringResource(R.string.like),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isLiked) R.drawable.ic_widget_heart_nav else R.drawable.ic_widget_heart_outline_nav,
+                    ),
+                    contentDescription = stringResource(R.string.like),
+                    tint = if (isLiked) accentColor else Color.White.copy(alpha = 0.88f),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+
+            StreamMiniIconButton(
+                onClick = playerConnection::togglePlayPause,
+                contentDescription = stringResource(R.string.play_pause),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+                    ),
+                    contentDescription = stringResource(R.string.play_pause),
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        // Bottom edge progress line read directly inside Canvas draw scope to avoid recomposition.
+        Canvas(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .height(2.dp),
+        ) {
+            val fraction = progressState.progress
+            val radius = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.22f),
+                topLeft = Offset.Zero,
+                size = size,
+                cornerRadius = radius,
+            )
+            if (fraction > 0f) {
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width * fraction, size.height),
+                    cornerRadius = radius,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamMiniIconButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "streamMiniIconScale",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(38.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
+    ) {
+        content()
+    }
+}
+
+/** Extracts the dominant artwork color on IO and derives a [StreamPlayerPalette]. */
+@Composable
+internal fun rememberStreamArtworkPalette(artworkUrl: String?): StreamPlayerPalette {
+    val context = LocalContext.current
+    var palette by remember { mutableStateOf(StreamPlayerModel.derivePalette(null)) }
+
+    LaunchedEffect(artworkUrl) {
+        if (artworkUrl.isNullOrBlank()) {
+            palette = StreamPlayerModel.derivePalette(null)
+            return@LaunchedEffect
+        }
+        val dominant = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(artworkUrl)
+                    .size(160, 160)
+                    .allowHardware(false)
+                    .build()
+                val bitmap: Bitmap = context.imageLoader.execute(request).image?.toBitmap() ?: return@runCatching null
+                val extracted = Palette.from(bitmap).clearFilters().generate()
+                (extracted.vibrantSwatch ?: extracted.dominantSwatch ?: extracted.mutedSwatch)?.rgb
+            }.getOrNull()
+        }
+        palette = StreamPlayerModel.derivePalette(dominant)
+    }
+
+    return palette
+}
