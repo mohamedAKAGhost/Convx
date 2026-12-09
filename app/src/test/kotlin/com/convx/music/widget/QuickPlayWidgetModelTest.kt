@@ -31,7 +31,7 @@ class QuickPlayWidgetModelTest {
     }
 
     @Test
-    fun deduplicateRecentTracksPreservesOrderAndCapsAtFour() {
+    fun deduplicateRecentTracksPreservesOrderAndCapsAtFive() {
         val history = listOf(
             track("a"),
             track("b"),
@@ -40,11 +40,12 @@ class QuickPlayWidgetModelTest {
             track("b"),
             track("d"),
             track("e"),
+            track("f"),
         )
 
         val result = QuickPlayWidgetModel.deduplicateRecentTracks(history)
 
-        assertEquals(listOf("a", "b", "c", "d"), result.map { it.songId })
+        assertEquals(listOf("a", "b", "c", "d", "e"), result.map { it.songId })
     }
 
     @Test

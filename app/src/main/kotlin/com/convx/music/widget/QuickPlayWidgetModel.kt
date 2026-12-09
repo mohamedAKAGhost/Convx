@@ -26,7 +26,7 @@ data class RecentQueueSelection<T>(
 )
 
 object QuickPlayWidgetModel {
-    const val MAX_RECENT_TRACKS = 4
+    const val MAX_RECENT_TRACKS = 5
     const val EXPANDED_MIN_HEIGHT_DP = 110
     const val RECENT_QUERY_LIMIT = 40
     const val MAX_RECENT_QUEUE_SIZE = 25
