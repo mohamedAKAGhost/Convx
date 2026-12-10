@@ -6,6 +6,7 @@
 package com.convx.music.ui.player
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -52,13 +53,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,11 +79,18 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,23 +99,32 @@ import androidx.media3.common.Player
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.convx.music.LocalDatabase
 import com.convx.music.LocalPlayerConnection
 import com.convx.music.R
-import com.convx.music.constants.PlayerBackgroundStyle
+import com.convx.music.constants.AiProviderKey
+import com.convx.music.constants.DeeplApiKey
+import com.convx.music.constants.DeeplFormalityKey
+import com.convx.music.constants.OpenRouterApiKey
+import com.convx.music.constants.OpenRouterBaseUrlKey
+import com.convx.music.constants.OpenRouterModelKey
+import com.convx.music.constants.TranslateLanguageKey
+import com.convx.music.constants.TranslateModeKey
 import com.convx.music.core.ActiveAudioOutput
 import com.convx.music.core.AudioDeviceMenu
-import com.convx.music.core.getActiveAudioOutput
+import com.convx.music.db.entities.LyricsEntity
 import com.convx.music.extensions.toggleRepeatMode
+import com.convx.music.lyrics.LyricsTranslationHelper
 import com.convx.music.ui.component.BottomSheetState
 import com.convx.music.ui.component.LocalBottomSheetPageState
 import com.convx.music.ui.component.LocalMenuState
-import com.convx.music.ui.component.rememberBottomSheetState
 import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.Text
 import com.convx.music.ui.menu.PlayerMenu
 import com.convx.music.ui.utils.ShowMediaInfo
 import com.convx.music.utils.ShareUtils
+import com.convx.music.utils.rememberPreference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -120,22 +138,24 @@ private enum class StreamPlayerOverlay {
 
 /**
  * Full-screen Stream Now Playing layout:
- * album-tinted vertical gradient into deep charcoal, swipeable hero artwork,
- * slim high-contrast scrubber, 5-button transport row with circular play/pause,
- * utility row, and a scrollable album-tinted synced lyrics card.
+ * album-tinted vertical gradient into deep charcoal, sticky compact top header on scroll,
+ * swipeable hero artwork, slim high-contrast scrubber, 5-button transport row,
+ * live audio output bar, RTL-aware Lyrics preview card, About the artist & Credits cards,
+ * full-screen lyrics overlay, and Cupertino modal Queue sheet.
  */
 @Composable
 fun StreamPlayer(
     state: BottomSheetState,
     navController: NavController,
     modifier: Modifier = Modifier,
+    isSheetExpanded: Boolean = true,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
+    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val menuState = LocalMenuState.current
     val bottomSheetPageState = LocalBottomSheetPageState.current
-    val coroutineScope = rememberCoroutineScope()
 
     val ui = rememberPlayerUiState(playerConnection)
     val mediaMetadata by ui.mediaMetadata
@@ -148,6 +168,7 @@ fun StreamPlayer(
     val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
     val repeatMode by playerConnection.repeatMode.collectAsStateWithLifecycle()
     val queueTitle by playerConnection.queueTitle.collectAsStateWithLifecycle()
+    val audioOutput by rememberActiveAudioOutput()
     val isLiked = currentSong?.song?.liked == true
 
     val palette = rememberStreamArtworkPalette(mediaMetadata?.thumbnailUrl)
@@ -167,26 +188,75 @@ fun StreamPlayer(
         animationSpec = tween(durationMillis = 500),
         label = "streamLyricsCardColor",
     )
+    val stickyHeaderColor by animateColorAsState(
+        targetValue = Color(palette.miniPlayerArgb),
+        animationSpec = tween(durationMillis = 450),
+        label = "streamStickyHeaderColor",
+    )
     val accentColor = Color(palette.accentColorArgb)
 
     var activeOverlay by remember { mutableStateOf(StreamPlayerOverlay.NONE) }
     var showAudioDevices by remember { mutableStateOf(false) }
 
+    LaunchedEffect(playerConnection) {
+        playerConnection.requestShowLyrics.collect { requested ->
+            if (requested) {
+                activeOverlay = StreamPlayerOverlay.LYRICS
+                playerConnection.requestShowLyrics.value = false
+            }
+        }
+    }
+
+    LaunchedEffect(playerConnection) {
+        playerConnection.requestShowQueue.collect { requested ->
+            if (requested) {
+                activeOverlay = StreamPlayerOverlay.QUEUE
+                playerConnection.requestShowQueue.value = false
+            }
+        }
+    }
+
     BackHandler(enabled = activeOverlay != StreamPlayerOverlay.NONE) {
         activeOverlay = StreamPlayerOverlay.NONE
     }
 
-    val audioOutput by produceState<ActiveAudioOutput?>(
-        initialValue = getActiveAudioOutput(context),
-        key1 = showAudioDevices,
-    ) {
-        value = getActiveAudioOutput(context)
+    val isMainPollingActive = isSheetExpanded && activeOverlay == StreamPlayerOverlay.NONE
+    val scrollState = rememberScrollState()
+    val stickyThresholdPx = remember(density) { with(density) { 420.dp.toPx() } }
+    val showStickyHeader by remember(scrollState, stickyThresholdPx) {
+        derivedStateOf { scrollState.value > stickyThresholdPx }
     }
 
-    val scrollState = rememberScrollState()
-    val playingFromLabel = queueTitle?.takeIf { it.isNotBlank() }
-        ?: mediaMetadata?.album?.title?.takeIf { it.isNotBlank() }
-        ?: stringResource(R.string.app_name)
+    val (rawContextHeader, rawContextTitle) = remember(queueTitle, mediaMetadata?.album?.title) {
+        StreamPlayerModel.formatPlayingFromContext(queueTitle, mediaMetadata?.album?.title)
+    }
+    val playingFromHeader = if (rawContextHeader == "Playing from Album") {
+        stringResource(R.string.stream_player_playing_from_album)
+    } else {
+        stringResource(R.string.stream_player_playing_from)
+    }
+    val playingFromLabel = rawContextTitle.ifBlank { stringResource(R.string.app_name) }
+
+    val openPlayerMenu: () -> Unit = {
+        menuState.show {
+            PlayerMenu(
+                mediaMetadata = mediaMetadata,
+                navController = navController,
+                playerBottomSheetState = state,
+                onShowDetailsDialog = {
+                    mediaMetadata?.id?.let { id ->
+                        bottomSheetPageState.showFloating { ShowMediaInfo(id) }
+                    }
+                },
+                onDismiss = menuState::dismiss,
+            )
+        }
+    }
+
+    val navigateToArtist: (String) -> Unit = { artistId ->
+        state.collapseSoft()
+        navController.navigate("artist/$artistId")
+    }
 
     Box(
         modifier = modifier
@@ -207,7 +277,7 @@ fun StreamPlayer(
                 .navigationBarsPadding()
                 .verticalScroll(scrollState),
         ) {
-            // Top bar: collapse chevron, PLAYING FROM context, overflow menu
+            // Top bar: collapse chevron, Playing from context, vertical overflow menu
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -234,7 +304,7 @@ fun StreamPlayer(
                         .padding(horizontal = 8.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.stream_player_playing_from).uppercase(),
+                        text = playingFromHeader.uppercase(),
                         color = Color.White.copy(alpha = 0.68f),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
@@ -254,24 +324,10 @@ fun StreamPlayer(
                 StreamPressIconButton(
                     size = 42.dp,
                     contentDescription = stringResource(R.string.more_options),
-                    onClick = {
-                        menuState.show {
-                            PlayerMenu(
-                                mediaMetadata = mediaMetadata,
-                                navController = navController,
-                                playerBottomSheetState = state,
-                                onShowDetailsDialog = {
-                                    mediaMetadata?.id?.let { id ->
-                                        bottomSheetPageState.showFloating { ShowMediaInfo(id) }
-                                    }
-                                },
-                                onDismiss = menuState::dismiss,
-                            )
-                        }
-                    },
+                    onClick = openPlayerMenu,
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.more_horiz),
+                        painter = painterResource(R.drawable.more_vert),
                         contentDescription = stringResource(R.string.more_options),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),
@@ -308,7 +364,7 @@ fun StreamPlayer(
 
             Spacer(Modifier.height(26.dp))
 
-            // Track Info + Like button
+            // Track Info + Circular +/Check Save button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -337,30 +393,22 @@ fun StreamPlayer(
 
                 Spacer(Modifier.width(12.dp))
 
-                StreamPressIconButton(
-                    size = 44.dp,
-                    contentDescription = stringResource(R.string.like),
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        playerConnection.toggleLike()
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (isLiked) R.drawable.ic_widget_heart_nav else R.drawable.ic_widget_heart_outline_nav,
-                        ),
-                        contentDescription = stringResource(R.string.like),
-                        tint = if (isLiked) accentColor else Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
+                StreamSaveToggleButton(
+                    isSaved = isLiked,
+                    accentColor = accentColor,
+                    onClick = playerConnection::toggleLike,
+                    circleSize = 26.dp,
+                    touchTargetSize = 44.dp,
+                )
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // Isolated high-contrast scrubber
+            // Isolated high-contrast scrubber (polling gated on sheet & overlay visibility)
             StreamSeekBar(
+                mediaId = mediaMetadata?.id,
                 isPlaying = isPlaying,
+                pollingEnabled = isMainPollingActive,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp),
@@ -457,27 +505,28 @@ fun StreamPlayer(
 
             Spacer(Modifier.height(18.dp))
 
-            // Bottom utility bar: Audio Output on left; Share & Queue on right
+            // Bottom utility bar: Live Audio Output on left; Share & Queue on right
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp),
             ) {
+                val outputName = audioOutput?.name?.takeIf { it.isNotBlank() }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .clip(ContinuousRoundedRectangle(999.dp))
                         .clickable { showAudioDevices = true }
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_widget_music_note),
+                        painter = painterResource(audioOutputIconRes(audioOutput?.type)),
                         contentDescription = stringResource(R.string.stream_player_audio_output),
-                        tint = accentColor,
+                        tint = if (outputName != null) accentColor else Color.White.copy(alpha = 0.80f),
                         modifier = Modifier.size(18.dp),
                     )
-                    val outputName = audioOutput?.name?.takeIf { it.isNotBlank() }
                     if (outputName != null) {
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -535,6 +584,7 @@ fun StreamPlayer(
             StreamLyricsPreviewCard(
                 rawLyrics = currentLyrics?.lyrics,
                 isPlaying = isPlaying,
+                pollingEnabled = isMainPollingActive,
                 cardColor = lyricsCardColor,
                 onExpand = { activeOverlay = StreamPlayerOverlay.LYRICS },
                 modifier = Modifier
@@ -542,7 +592,60 @@ fun StreamPlayer(
                     .padding(horizontal = 20.dp),
             )
 
-            Spacer(Modifier.height(32.dp))
+            val primaryArtist = mediaMetadata?.artists?.firstOrNull()
+            if (primaryArtist != null) {
+                Spacer(Modifier.height(16.dp))
+                StreamAboutArtistCard(
+                    artistId = primaryArtist.id,
+                    artistName = primaryArtist.name,
+                    fallbackArtworkUrl = mediaMetadata?.thumbnailUrl,
+                    isLocalTrack = mediaMetadata?.isLocalFile == true,
+                    onArtistClick = navigateToArtist,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+
+            val trackArtists = mediaMetadata?.artists.orEmpty()
+            if (trackArtists.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                StreamCreditsCard(
+                    mediaId = mediaMetadata?.id,
+                    artists = trackArtists,
+                    accentColor = accentColor,
+                    onShowAll = {
+                        mediaMetadata?.id?.let { id ->
+                            bottomSheetPageState.showFloating { ShowMediaInfo(id) }
+                        }
+                    },
+                    onArtistClick = navigateToArtist,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+
+            Spacer(Modifier.height(36.dp))
+        }
+
+        // Sticky Compact Top Header pinned on scroll
+        AnimatedVisibility(
+            visible = showStickyHeader && activeOverlay == StreamPlayerOverlay.NONE,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 3 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it / 3 },
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            StreamStickyTopHeader(
+                mediaId = mediaMetadata?.id,
+                title = mediaMetadata?.title.orEmpty().ifBlank { stringResource(R.string.not_playing) },
+                artist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+                audioOutput = audioOutput,
+                isSaved = isLiked,
+                isPlaying = isPlaying,
+                pollingEnabled = showStickyHeader && isMainPollingActive,
+                surfaceColor = stickyHeaderColor,
+                accentColor = accentColor,
+                onToggleSave = playerConnection::toggleLike,
+                onTogglePlayPause = playerConnection::togglePlayPause,
+                onOpenAudioDevices = { showAudioDevices = true },
+            )
         }
 
         // Full-screen Synced Lyrics overlay
@@ -553,86 +656,174 @@ fun StreamPlayer(
             modifier = Modifier.fillMaxSize(),
         ) {
             StreamFullLyricsOverlay(
+                songId = mediaMetadata?.id.orEmpty(),
                 title = mediaMetadata?.title.orEmpty(),
                 artist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+                lyricsEntity = currentLyrics,
                 rawLyrics = currentLyrics?.lyrics,
                 isPlaying = isPlaying,
+                pollingEnabled = isSheetExpanded && activeOverlay == StreamPlayerOverlay.LYRICS,
                 backgroundColor = lyricsCardColor,
                 onClose = { activeOverlay = StreamPlayerOverlay.NONE },
+                onOpenMenu = openPlayerMenu,
                 onTogglePlayPause = playerConnection::togglePlayPause,
             )
         }
 
-        // Full-screen Queue overlay
-        AnimatedVisibility(
-            visible = activeOverlay == StreamPlayerOverlay.QUEUE,
-            enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 8 },
-            exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 8 },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val queueSheetState = rememberBottomSheetState(
-                dismissedBound = 0.dp,
-                expandedBound = 1000.dp,
-                initialAnchor = 1,
+        // Dark rounded Cupertino Modal Queue sheet
+        if (activeOverlay == StreamPlayerOverlay.QUEUE) {
+            StreamQueueSheet(
+                onDismiss = { activeOverlay = StreamPlayerOverlay.NONE },
+                audioOutput = audioOutput,
+                accentColor = accentColor,
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(bottomColor)
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.queue),
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StreamPressIconButton(
-                        size = 40.dp,
-                        contentDescription = stringResource(R.string.stream_player_close),
-                        onClick = { activeOverlay = StreamPlayerOverlay.NONE },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.expand_more),
-                            contentDescription = stringResource(R.string.stream_player_close),
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    Queue(
-                        state = queueSheetState,
-                        playerBottomSheetState = state,
-                        navController = navController,
-                        background = Color.Transparent,
-                        onBackgroundColor = Color.White,
-                        TextBackgroundColor = Color.White,
-                        textButtonColor = Color.White,
-                        iconButtonColor = Color.White,
-                        pureBlack = false,
-                        showInlineLyrics = false,
-                        playerBackground = PlayerBackgroundStyle.DEFAULT,
-                        showHeaderRow = false,
-                        sheetDraggable = false,
-                        handleBack = false,
-                        applyTopSystemInset = false,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
         }
 
         if (showAudioDevices) {
             AudioDeviceMenu(onDismiss = { showAudioDevices = false })
+        }
+    }
+}
+
+@Composable
+private fun StreamStickyTopHeader(
+    mediaId: String?,
+    title: String,
+    artist: String,
+    audioOutput: ActiveAudioOutput?,
+    isSaved: Boolean,
+    isPlaying: Boolean,
+    pollingEnabled: Boolean,
+    surfaceColor: Color,
+    accentColor: Color,
+    onToggleSave: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onOpenAudioDevices: () -> Unit,
+) {
+    val playerConnection = LocalPlayerConnection.current
+    var progressFraction by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(playerConnection, mediaId, isPlaying, pollingEnabled) {
+        if (playerConnection == null || !pollingEnabled) return@LaunchedEffect
+        val player = playerConnection.player
+        fun updateProgress() {
+            val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+            progressFraction = if (dur > 0L) {
+                (player.currentPosition.coerceAtLeast(0L).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }
+        updateProgress()
+        if (!isPlaying) return@LaunchedEffect
+        while (isActive) {
+            delay(250L)
+            updateProgress()
+        }
+    }
+
+    val titleArtistAnnotated = remember(title, artist) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                append(title)
+            }
+            if (artist.isNotBlank()) {
+                withStyle(SpanStyle(color = Color.White.copy(alpha = 0.70f), fontWeight = FontWeight.Normal)) {
+                    append(" • ")
+                    append(artist)
+                }
+            }
+        }
+    }
+    val deviceName = audioOutput?.name?.takeIf { it.isNotBlank() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(surfaceColor)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(start = 18.dp, end = 8.dp),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = titleArtistAnnotated,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee(),
+                )
+                if (deviceName != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.clickable(onClick = onOpenAudioDevices),
+                    ) {
+                        Icon(
+                            painter = painterResource(audioOutputIconRes(audioOutput?.type)),
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = deviceName,
+                            color = accentColor,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            StreamSaveToggleButton(
+                isSaved = isSaved,
+                accentColor = accentColor,
+                onClick = onToggleSave,
+                circleSize = 23.dp,
+                touchTargetSize = 38.dp,
+            )
+
+            StreamPressIconButton(
+                size = 38.dp,
+                contentDescription = stringResource(R.string.play_pause),
+                onClick = onTogglePlayPause,
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+                    ),
+                    contentDescription = stringResource(R.string.play_pause),
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp),
+        ) {
+            drawRect(color = Color.White.copy(alpha = 0.20f))
+            if (progressFraction > 0f) {
+                drawRect(
+                    color = Color.White,
+                    size = Size(size.width * progressFraction, size.height),
+                )
+            }
         }
     }
 }
@@ -720,7 +911,9 @@ private fun StreamHeroArtwork(
 
 @Composable
 private fun StreamSeekBar(
+    mediaId: String?,
     isPlaying: Boolean,
+    pollingEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -731,7 +924,8 @@ private fun StreamSeekBar(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(playerConnection, isPlaying) {
+    LaunchedEffect(playerConnection, mediaId, isPlaying, pollingEnabled) {
+        if (!pollingEnabled) return@LaunchedEffect
         val player = playerConnection.player
         durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         if (!isScrubbing) {
@@ -931,6 +1125,7 @@ private fun StreamPressIconButton(
     size: androidx.compose.ui.unit.Dp,
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -943,7 +1138,7 @@ private fun StreamPressIconButton(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .graphicsLayer {
                 scaleX = scale
@@ -964,6 +1159,7 @@ private fun StreamPressIconButton(
 private fun StreamLyricsPreviewCard(
     rawLyrics: String?,
     isPlaying: Boolean,
+    pollingEnabled: Boolean,
     cardColor: Color,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
@@ -972,8 +1168,8 @@ private fun StreamLyricsPreviewCard(
     val parsed = remember(rawLyrics) { StreamPlayerModel.parseLyrics(rawLyrics) }
     var activeIndex by remember(parsed) { mutableIntStateOf(if (parsed.isSynced) 0 else -1) }
 
-    LaunchedEffect(playerConnection, isPlaying, parsed) {
-        if (playerConnection == null || !parsed.isSynced) return@LaunchedEffect
+    LaunchedEffect(playerConnection, isPlaying, pollingEnabled, parsed) {
+        if (playerConnection == null || !parsed.isSynced || !pollingEnabled) return@LaunchedEffect
         activeIndex = StreamPlayerModel.findActiveLineIndex(
             parsed,
             playerConnection.player.currentPosition.coerceAtLeast(0L),
@@ -1017,31 +1213,12 @@ private fun StreamLyricsPreviewCard(
             .clickable(onClick = onExpand)
             .padding(18.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = stringResource(R.string.lyrics),
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.24f))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.stream_player_lyrics_expand),
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+        Text(
+            text = stringResource(R.string.stream_player_lyrics_preview),
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
 
         Spacer(Modifier.height(14.dp))
 
@@ -1061,25 +1238,55 @@ private fun StreamLyricsPreviewCard(
                 },
                 label = "streamLyricsPreviewTransition",
             ) { shown ->
-                Column {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val currentRtl = StreamPlayerModel.isRtlText(shown.currentLine)
                     Text(
                         text = shown.currentLine,
                         color = Color.White,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = 25.sp,
+                        lineHeight = 26.sp,
+                        textAlign = if (currentRtl) TextAlign.Right else TextAlign.Left,
+                        style = TextStyle(
+                            textDirection = if (currentRtl) TextDirection.Rtl else TextDirection.Ltr,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     shown.upcomingLines.forEach { line ->
                         Spacer(Modifier.height(8.dp))
+                        val lineRtl = StreamPlayerModel.isRtlText(line)
                         Text(
                             text = line,
                             color = Color.White.copy(alpha = 0.72f),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
-                            lineHeight = 23.sp,
+                            lineHeight = 24.sp,
+                            textAlign = if (lineRtl) TextAlign.Right else TextAlign.Left,
+                            style = TextStyle(
+                                textDirection = if (lineRtl) TextDirection.Rtl else TextDirection.Ltr,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Bottom-left solid white "Show lyrics" pill
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .clickable(onClick = onExpand)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.stream_player_show_lyrics),
+                    color = Color(StreamPlayerModel.BASE_DARK_ARGB),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
@@ -1087,18 +1294,69 @@ private fun StreamLyricsPreviewCard(
 
 @Composable
 private fun StreamFullLyricsOverlay(
+    songId: String,
     title: String,
     artist: String,
+    lyricsEntity: LyricsEntity?,
     rawLyrics: String?,
     isPlaying: Boolean,
+    pollingEnabled: Boolean,
     backgroundColor: Color,
     onClose: () -> Unit,
+    onOpenMenu: () -> Unit,
     onTogglePlayPause: () -> Unit,
 ) {
     val playerConnection = LocalPlayerConnection.current
+    val context = LocalContext.current
+    val database = LocalDatabase.current.get()
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
     val parsed = remember(rawLyrics) { StreamPlayerModel.parseLyrics(rawLyrics) }
     val listState = rememberLazyListState()
+
+    val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
+    val deeplApiKey by rememberPreference(DeeplApiKey, "")
+    val aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
+    val openRouterBaseUrl by rememberPreference(
+        OpenRouterBaseUrlKey,
+        "https://openrouter.ai/api/v1/chat/completions",
+    )
+    val openRouterModel by rememberPreference(OpenRouterModelKey, "google/gemini-2.5-flash-lite")
+    val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
+    val translateMode by rememberPreference(TranslateModeKey, "Literal")
+    val deeplFormality by rememberPreference(DeeplFormalityKey, "default")
+
+    val translationStatus by LyricsTranslationHelper.status.collectAsStateWithLifecycle()
+    val hasActiveTranslations by LyricsTranslationHelper.hasActiveTranslations.collectAsStateWithLifecycle()
+
+    DisposableEffect(Unit) {
+        LyricsTranslationHelper.setCompositionActive(true)
+        onDispose {
+            LyricsTranslationHelper.setCompositionActive(false)
+            LyricsTranslationHelper.cancelTranslation()
+            LyricsTranslationHelper.resetStatus()
+        }
+    }
+
+    LaunchedEffect(translationStatus) {
+        val status = translationStatus
+        if (status is LyricsTranslationHelper.TranslationStatus.Error) {
+            Toast.makeText(context, status.message, Toast.LENGTH_SHORT).show()
+            LyricsTranslationHelper.resetStatus()
+        }
+    }
+
+    LaunchedEffect(parsed, lyricsEntity, translateLanguage, translateMode) {
+        if (parsed.isSynced && lyricsEntity != null) {
+            LyricsTranslationHelper.loadTranslationsFromDatabase(
+                lyrics = parsed.syncedEntries,
+                lyricsEntity = lyricsEntity,
+                targetLanguage = translateLanguage,
+                mode = translateMode,
+            )
+        }
+    }
 
     var activeIndex by remember(parsed) { mutableIntStateOf(if (parsed.isSynced) 0 else -1) }
     var userScrolledAtMs by remember { mutableLongStateOf(0L) }
@@ -1110,8 +1368,8 @@ private fun StreamFullLyricsOverlay(
     }
 
     // Track active synced lyric line at 100ms while playing; only updates state when line index changes.
-    LaunchedEffect(playerConnection, isPlaying, parsed) {
-        if (playerConnection == null || !parsed.isSynced) return@LaunchedEffect
+    LaunchedEffect(playerConnection, isPlaying, pollingEnabled, parsed) {
+        if (playerConnection == null || !parsed.isSynced || !pollingEnabled) return@LaunchedEffect
         activeIndex = StreamPlayerModel.findActiveLineIndex(
             parsed,
             playerConnection.player.currentPosition.coerceAtLeast(0L),
@@ -1145,29 +1403,13 @@ private fun StreamFullLyricsOverlay(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
+        // Centered header: left expand_more, center title/artist, right more_vert
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = artist,
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 12.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             StreamPressIconButton(
                 size = 40.dp,
                 contentDescription = stringResource(R.string.stream_player_close),
@@ -1178,6 +1420,42 @@ private fun StreamFullLyricsOverlay(
                     contentDescription = stringResource(R.string.stream_player_close),
                     tint = Color.White,
                     modifier = Modifier.size(26.dp),
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = artist,
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            StreamPressIconButton(
+                size = 40.dp,
+                contentDescription = stringResource(R.string.more_options),
+                onClick = onOpenMenu,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.more_vert),
+                    contentDescription = stringResource(R.string.more_options),
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -1215,8 +1493,10 @@ private fun StreamFullLyricsOverlay(
                         ) { index, entry ->
                             val isActiveLine = index == activeIndex
                             val isPassed = index < activeIndex
+                            val translated by entry.translatedTextFlow.collectAsStateWithLifecycle()
                             StreamSyncedLyricLine(
                                 text = entry.text,
+                                translatedText = translated,
                                 isActive = isActiveLine,
                                 isPassed = isPassed,
                                 onClick = {
@@ -1244,12 +1524,18 @@ private fun StreamFullLyricsOverlay(
                             items = parsed.plainLines,
                             key = { index, _ -> index },
                         ) { _, line ->
+                            val isRtl = StreamPlayerModel.isRtlText(line)
                             Text(
                                 text = line,
                                 color = Color.White.copy(alpha = 0.92f),
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 lineHeight = 29.sp,
+                                textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
+                                style = TextStyle(
+                                    textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -1277,16 +1563,150 @@ private fun StreamFullLyricsOverlay(
             )
         }
 
-        Box(
-            contentAlignment = Alignment.Center,
+        // Bottom-left Translate pill above the scrubber (synced lyrics only)
+        if (parsed.isSynced) {
+            val isTranslating = translationStatus is LyricsTranslationHelper.TranslationStatus.Translating
+            val pillLabel = when {
+                isTranslating -> stringResource(R.string.stream_player_translating)
+                hasActiveTranslations -> stringResource(R.string.stream_player_original)
+                else -> stringResource(R.string.stream_player_translate)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.26f))
+                        .clickable(enabled = !isTranslating) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (hasActiveTranslations) {
+                                parsed.syncedEntries.forEach { it.translatedTextFlow.value = null }
+                                LyricsTranslationHelper.triggerClearTranslations()
+                                return@clickable
+                            }
+                            val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
+                            if (effectiveApiKey.isBlank()) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.ai_api_key_required),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                return@clickable
+                            }
+                            if (parsed.syncedEntries.isNotEmpty()) {
+                                LyricsTranslationHelper.translateLyrics(
+                                    lyrics = parsed.syncedEntries,
+                                    targetLanguage = translateLanguage,
+                                    apiKey = openRouterApiKey,
+                                    baseUrl = openRouterBaseUrl,
+                                    model = openRouterModel,
+                                    mode = translateMode,
+                                    scope = scope,
+                                    context = context,
+                                    provider = aiProvider,
+                                    deeplApiKey = deeplApiKey,
+                                    deeplFormality = deeplFormality,
+                                    useStreaming = true,
+                                    songId = songId,
+                                    database = database,
+                                )
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.ai_error_no_lyrics),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.translate),
+                        contentDescription = pillLabel,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = pillLabel,
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        // Full-width scrubber
+        StreamSeekBar(
+            mediaId = songId,
+            isPlaying = isPlaying,
+            pollingEnabled = pollingEnabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .padding(horizontal = 24.dp, vertical = 6.dp),
+        )
+
+        // Centered large white circular Play/Pause + right-aligned Share button
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
         ) {
-            StreamPlayPauseCircleButton(
-                isPlaying = isPlaying,
-                onClick = onTogglePlayPause,
-            )
+            Box(modifier = Modifier.align(Alignment.Center)) {
+                StreamPlayPauseCircleButton(
+                    isPlaying = isPlaying,
+                    onClick = onTogglePlayPause,
+                )
+            }
+
+            StreamPressIconButton(
+                size = 44.dp,
+                contentDescription = stringResource(R.string.share),
+                onClick = {
+                    val shareBody = buildString {
+                        if (title.isNotBlank()) {
+                            append(title)
+                            if (artist.isNotBlank()) {
+                                append(" — ")
+                                append(artist)
+                            }
+                        }
+                        val activeLine = if (parsed.isSynced && activeIndex in parsed.syncedEntries.indices) {
+                            parsed.syncedEntries[activeIndex].text
+                        } else {
+                            null
+                        }
+                        if (!activeLine.isNullOrBlank()) {
+                            if (isNotEmpty()) append("\n\n")
+                            append("\"$activeLine\"")
+                        }
+                        if (songId.isNotBlank()) {
+                            if (isNotEmpty()) append("\n\n")
+                            append(ShareUtils.songUrl(songId))
+                        }
+                    }.ifBlank { return@StreamPressIconButton }
+
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                    }
+                    context.startActivity(Intent.createChooser(intent, null))
+                },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.share),
+                    contentDescription = stringResource(R.string.share),
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
@@ -1294,10 +1714,12 @@ private fun StreamFullLyricsOverlay(
 @Composable
 private fun StreamSyncedLyricLine(
     text: String,
+    translatedText: String?,
     isActive: Boolean,
     isPassed: Boolean,
     onClick: () -> Unit,
 ) {
+    val isRtl = remember(text) { StreamPlayerModel.isRtlText(text) }
     val targetAlpha = when {
         isActive -> 1f
         isPassed -> 0.52f
@@ -1314,24 +1736,48 @@ private fun StreamSyncedLyricLine(
         label = "streamLyricScale",
     )
 
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = 23.sp,
-        fontWeight = FontWeight.Bold,
-        lineHeight = 31.sp,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = animatedAlpha
                 scaleX = animatedScale
                 scaleY = animatedScale
-                transformOrigin = TransformOrigin(0f, 0.5f)
+                transformOrigin = if (isRtl) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             ),
-    )
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 31.sp,
+            textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
+            style = TextStyle(
+                textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!translatedText.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            val transRtl = remember(translatedText) { StreamPlayerModel.isRtlText(translatedText) }
+            Text(
+                text = translatedText,
+                color = Color.White.copy(alpha = 0.78f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 21.sp,
+                textAlign = if (transRtl) TextAlign.Right else TextAlign.Left,
+                style = TextStyle(
+                    textDirection = if (transRtl) TextDirection.Rtl else TextDirection.Ltr,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }

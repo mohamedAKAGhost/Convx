@@ -736,6 +736,9 @@
     <string name="stream_player_lyrics_expand">Expand</string>
     <string name="stream_player_audio_output">Audio output</string>
     <string name="stream_player_close">Close</string>
+    <string name="drawer_spotify_import">Spotify Import</string>
+    <string name="spotify_import_all">Import everything</string>
+    <string name="spotify_import_all_desc">Import liked songs and all %1$d playlists at once</string>
 
     <!-- Player Client Settings -->
     <string name="player_client">Player client</string>
@@ -1442,4 +1445,45 @@
     <string name="jam_host_only_desc">Guests listen along but cannot pause, skip or change the queue.</string>
     <string name="jam_view_only">The host has turned off playback controls for guests.</string>
     <string name="jam_leave">Leave party</string>
+
+    <!-- Stream player Phase 1 -->
+    <string name="stream_player_playing_from_album">Playing from Album</string>
+    <string name="stream_player_lyrics_preview">Lyrics preview</string>
+    <string name="stream_player_show_lyrics">Show lyrics</string>
+    <string name="stream_player_translate">Translate</string>
+    <string name="stream_player_translating">Translating…</string>
+    <string name="stream_player_original">Original</string>
+    <string name="stream_player_about_the_artist">About the artist</string>
+    <string name="stream_player_credits">Credits</string>
+    <string name="stream_player_show_all">Show all</string>
+    <string name="stream_player_follow">Follow</string>
+    <string name="stream_player_following">Following</string>
+    <string name="stream_player_main_artist">Main Artist</string>
+    <string name="stream_player_featured_artist">Featured Artist</string>
+    <string name="stream_player_save_to_library">Save to library</string>
+    <string name="stream_player_saved_to_library">Saved in library</string>
+    <string name="stream_player_shuffling_from">Shuffling from:</string>
+    <string name="stream_player_playing_prefix">Playing %1$s</string>
+    <string name="stream_player_timer">Timer</string>
+    <string name="stream_player_timer_end_of_track">End of track</string>
+    <string name="stream_player_timer_minutes">%1$d minutes</string>
+    <string name="stream_player_timer_hour">1 hour</string>
+    <string name="stream_player_timer_cancel">Turn off timer</string>
+    <string name="stream_player_reorder_handle">Reorder track</string>
+
+    <!-- App shell, profile drawer & home redesign Phase 2 -->
+    <string name="nav_your_library">Your Library</string>
+    <string name="nav_data_saver_mode">Data Saver mode</string>
+    <string name="drawer_view_profile">View profile</string>
+    <string name="drawer_add_account">Add account</string>
+    <string name="drawer_listening_stats">Listening stats</string>
+    <string name="drawer_recents">Recents</string>
+    <string name="drawer_your_updates">Your Updates</string>
+    <string name="drawer_settings_and_privacy">Settings and privacy</string>
+    <string name="drawer_open_profile">Open profile menu</string>
+    <string name="home_recents">Recents</string>
+    <string name="home_jump_back_in">Jump back in</string>
+    <string name="home_more_like">More like</string>
+    <string name="home_show_all">Show all</string>
+    <string name="home_recommended_for_today">Recommended for today</string>
 </resources>

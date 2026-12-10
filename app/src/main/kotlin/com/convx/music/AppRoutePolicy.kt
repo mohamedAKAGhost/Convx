@@ -6,6 +6,7 @@ import com.convx.music.ui.screens.Screens
 internal object AppRoutePolicy {
     val tabRootRoutes = setOf(
         Screens.Home.route,
+        Screens.Search.route,
         Screens.Library.route,
         Screens.Radio.route,
         Screens.Explore.route,

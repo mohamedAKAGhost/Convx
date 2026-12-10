@@ -94,3 +94,9 @@ fun PublishAmbientBackgroundColor(color: Color, darkChrome: Boolean = false) {
  * phone's full-bleed hero.
  */
 val LocalTabView = compositionLocalOf { false }
+
+/** Opens the left slide-out profile drawer from top-left avatars on Home, Search, and Library. */
+val LocalOpenProfileDrawer = compositionLocalOf<() -> Unit> { {} }
+
+/** Opens the shared CreatePlaylistDialog from the bottom nav Create tab or Library header. */
+val LocalOpenCreatePlaylist = compositionLocalOf<() -> Unit> { {} }

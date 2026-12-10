@@ -78,4 +78,108 @@ class StreamPlayerModelTest {
         assertEquals("Line one", preview?.currentLine)
         assertEquals(listOf("Line two", "Line three"), preview?.upcomingLines)
     }
+
+    @Test
+    fun isRtlTextDetectsArabicHebrewMixedAndLtrCleanly() {
+        assertTrue(StreamPlayerModel.isRtlText("مرحبا بالعالم"))
+        assertTrue(StreamPlayerModel.isRtlText("שלום עולם"))
+        assertTrue(StreamPlayerModel.isRtlText("(أووه، 2026!)"))
+        assertTrue(StreamPlayerModel.isRtlText("123 - عايش في العالم"))
+        assertTrue(StreamPlayerModel.isRtlText("Red Bull | عايش في العالم"))
+
+        assertFalse(StreamPlayerModel.isRtlText("Hello world"))
+        assertFalse(StreamPlayerModel.isRtlText("Track 01 (Remix) - 2026"))
+        assertFalse(StreamPlayerModel.isRtlText(""))
+        assertFalse(StreamPlayerModel.isRtlText("   \t\n  "))
+        assertFalse(StreamPlayerModel.isRtlText("12345 !@#"))
+    }
+
+    @Test
+    fun formatSleepTimerRemainingHandlesEndOfTrackCountdownAndInactive() {
+        assertEquals(
+            "End of track",
+            StreamPlayerModel.formatSleepTimerRemaining(
+                triggerTimeMs = -1L,
+                nowMs = 1_000L,
+                pauseWhenSongEnd = true,
+            ),
+        )
+        assertNull(
+            StreamPlayerModel.formatSleepTimerRemaining(
+                triggerTimeMs = -1L,
+                nowMs = 1_000L,
+                pauseWhenSongEnd = false,
+            ),
+        )
+        assertNull(
+            StreamPlayerModel.formatSleepTimerRemaining(
+                triggerTimeMs = 10_000L,
+                nowMs = 10_000L,
+                pauseWhenSongEnd = false,
+            ),
+        )
+        assertNull(
+            StreamPlayerModel.formatSleepTimerRemaining(
+                triggerTimeMs = 5_000L,
+                nowMs = 10_000L,
+                pauseWhenSongEnd = false,
+            ),
+        )
+        assertEquals(
+            "14:59",
+            StreamPlayerModel.formatSleepTimerRemaining(
+                triggerTimeMs = 1_000_000L,
+                nowMs = 101_000L,
+                pauseWhenSongEnd = false,
+            ),
+        )
+        assertEquals(
+            "1:00:00",
+            StreamPlayerModel.formatSleepTimerRemaining(
+                triggerTimeMs = 3_600_000L,
+                nowMs = 0L,
+                pauseWhenSongEnd = false,
+            ),
+        )
+    }
+
+    @Test
+    fun upcomingQueueIndicesHandlesEmptySingleMiddleLastAndNegative() {
+        assertTrue(StreamPlayerModel.upcomingQueueIndices(totalSize = 0, currentIndex = 0).isEmpty())
+        assertTrue(StreamPlayerModel.upcomingQueueIndices(totalSize = 1, currentIndex = 0).isEmpty())
+        assertTrue(StreamPlayerModel.upcomingQueueIndices(totalSize = 5, currentIndex = 4).isEmpty())
+        assertTrue(StreamPlayerModel.upcomingQueueIndices(totalSize = 5, currentIndex = Int.MAX_VALUE).isEmpty())
+        assertTrue(StreamPlayerModel.upcomingQueueIndices(totalSize = Int.MAX_VALUE, currentIndex = Int.MAX_VALUE).isEmpty())
+        assertEquals(1..4, StreamPlayerModel.upcomingQueueIndices(totalSize = 5, currentIndex = 0))
+        assertEquals(3..4, StreamPlayerModel.upcomingQueueIndices(totalSize = 5, currentIndex = 2))
+        assertEquals(0..2, StreamPlayerModel.upcomingQueueIndices(totalSize = 3, currentIndex = -1))
+    }
+
+    @Test
+    fun mapUpcomingDragIndexOffsetsByCurrentWindowIndex() {
+        assertEquals(1, StreamPlayerModel.mapUpcomingDragIndex(upcomingIndex = 0, currentIndex = 0))
+        assertEquals(6, StreamPlayerModel.mapUpcomingDragIndex(upcomingIndex = 2, currentIndex = 3))
+        assertEquals(0, StreamPlayerModel.mapUpcomingDragIndex(upcomingIndex = 0, currentIndex = -1))
+        assertEquals(4, StreamPlayerModel.mapUpcomingDragIndex(upcomingIndex = -2, currentIndex = 3))
+    }
+
+    @Test
+    fun formatPlayingFromContextPrioritizesQueueThenAlbumThenFallback() {
+        assertEquals(
+            "Playing from" to "Chill Mix",
+            StreamPlayerModel.formatPlayingFromContext(queueTitle = "  Chill Mix  ", albumTitle = "Some Album"),
+        )
+        assertEquals(
+            "Playing from Album" to "Midnight Horizon",
+            StreamPlayerModel.formatPlayingFromContext(queueTitle = "   ", albumTitle = "Midnight Horizon"),
+        )
+        assertEquals(
+            "Playing from Album" to "Midnight Horizon",
+            StreamPlayerModel.formatPlayingFromContext(queueTitle = null, albumTitle = " Midnight Horizon "),
+        )
+        assertEquals(
+            "Playing from" to "",
+            StreamPlayerModel.formatPlayingFromContext(queueTitle = null, albumTitle = ""),
+        )
+    }
 }

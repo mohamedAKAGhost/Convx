@@ -153,6 +153,90 @@ object StreamPlayerModel {
         maxUpcoming: Int = 3,
     ): StreamLyricsPreview? = buildLyricsPreview(parseLyrics(rawLyrics), positionMs, maxUpcoming)
 
+    /**
+     * Detects whether [text] should be laid out right-to-left (Arabic, Hebrew, Syriac, Thaana, etc.).
+     * Ignores neutral punctuation, digits, and whitespace; when mixed with LTR text, returns true
+     * if strong RTL code points are at least as frequent as strong LTR code points (breaking ties
+     * by the first strong directional character).
+     */
+    fun isRtlText(text: String): Boolean {
+        if (text.isBlank()) return false
+        var rtlCount = 0
+        var ltrCount = 0
+        var firstStrongRtl: Boolean? = null
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            i += Character.charCount(cp)
+            when (Character.getDirectionality(cp)) {
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> {
+                    rtlCount++
+                    if (firstStrongRtl == null) firstStrongRtl = true
+                }
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT,
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING,
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE -> {
+                    ltrCount++
+                    if (firstStrongRtl == null) firstStrongRtl = false
+                }
+            }
+        }
+        if (rtlCount == 0) return false
+        if (ltrCount == 0) return true
+        return if (rtlCount == ltrCount) firstStrongRtl == true else rtlCount > ltrCount
+    }
+
+    /**
+     * Formats the active sleep timer badge label, returning `"End of track"` when pausing at track end,
+     * a `m:ss` / `h:mm:ss` countdown while active, or `null` when inactive/expired.
+     */
+    fun formatSleepTimerRemaining(
+        triggerTimeMs: Long,
+        nowMs: Long,
+        pauseWhenSongEnd: Boolean,
+    ): String? {
+        if (pauseWhenSongEnd) return "End of track"
+        if (triggerTimeMs <= 0L) return null
+        val remainingMs = (triggerTimeMs - nowMs).coerceAtLeast(0L)
+        if (remainingMs == 0L) return null
+        return formatTimestamp(remainingMs)
+    }
+
+    /** Returns the range of indices in a queue of [totalSize] that come strictly after [currentIndex]. */
+    fun upcomingQueueIndices(totalSize: Int, currentIndex: Int): IntRange {
+        if (totalSize <= 0 || currentIndex >= totalSize - 1) return IntRange.EMPTY
+        val start = (currentIndex + 1).coerceAtLeast(0)
+        return start until totalSize
+    }
+
+    /** Maps a 0-based index inside the upcoming queue list back to its full-queue index. */
+    fun mapUpcomingDragIndex(upcomingIndex: Int, currentIndex: Int): Int {
+        val upcomingStart = (currentIndex + 1).coerceAtLeast(0)
+        return upcomingStart + upcomingIndex.coerceAtLeast(0)
+    }
+
+    /**
+     * Produces `(headerLabel, contextTitle)` for the Now Playing top bar.
+     * Prefers [queueTitle], falling back to [albumTitle] with `"Playing from Album"`.
+     */
+    fun formatPlayingFromContext(
+        queueTitle: String?,
+        albumTitle: String?,
+    ): Pair<String, String> {
+        val cleanQueue = queueTitle?.trim().orEmpty()
+        if (cleanQueue.isNotEmpty()) {
+            return "Playing from" to cleanQueue
+        }
+        val cleanAlbum = albumTitle?.trim().orEmpty()
+        if (cleanAlbum.isNotEmpty()) {
+            return "Playing from Album" to cleanAlbum
+        }
+        return "Playing from" to ""
+    }
+
     private fun rgbToHsl(argb: Int): FloatArray {
         val r = ((argb shr 16) and 0xFF) / 255f
         val g = ((argb shr 8) and 0xFF) / 255f

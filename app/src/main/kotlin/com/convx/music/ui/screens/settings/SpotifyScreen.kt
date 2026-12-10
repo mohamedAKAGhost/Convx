@@ -168,6 +168,22 @@ fun SpotifyScreen(
             title = stringResource(R.string.playlists),
             items = listOf(
                 IosSettingsItem(
+                    title = { Text(stringResource(R.string.spotify_import_all)) },
+                    description = {
+                        Text(
+                            if (state.isAuthenticated) {
+                                if (totalPlaylists > 0) stringResource(R.string.spotify_import_all_desc, totalPlaylists)
+                                else stringResource(R.string.spotify_no_sources)
+                            } else {
+                                stringResource(R.string.spotify_not_connected)
+                            }
+                        )
+                    },
+                    icon = painterResource(R.drawable.download),
+                    enabled = state.isAuthenticated && totalPlaylists > 0 && !state.isLoading,
+                    onClick = { viewModel.importAll() }
+                ),
+                IosSettingsItem(
                     title = { Text(stringResource(R.string.spotify_select_sources)) },
                     description = {
                         Text(

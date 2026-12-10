@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Convx Project (C) 2026
  * Licensed under GPL-3.0 | See git history for contributors
  */
@@ -107,6 +107,7 @@ data class HomeUiState(
     val allLocalItems: List<LocalItem> = emptyList(),
     val allYtItems: List<YTItem> = emptyList(),
     val speedDialItems: List<YTItem> = emptyList(),
+    val recentItems: List<Song> = emptyList(),
     val selectedChip: HomePage.Chip? = null,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -136,6 +137,7 @@ private data class HomeUiFeedC(
     val allLocalItems: List<LocalItem>,
     val allYtItems: List<YTItem>,
     val speedDialItems: List<YTItem>,
+    val recentItems: List<Song>,
     val selectedChip: HomePage.Chip?,
 )
 
@@ -355,6 +357,16 @@ class HomeViewModel @Inject constructor(
         prefs[WrappedSeenKey] ?: false
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
+    val recentItems: StateFlow<List<Song>> = database.events()
+        .map { events ->
+            events.asSequence()
+                .map { it.song }
+                .distinctBy { it.id }
+                .take(20)
+                .toList()
+        }
+        .stateIn(feedStateScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val uiState: StateFlow<HomeUiState> = combine(
         combine(quickPicks, forgottenFavorites, listenAgain, topSongs, similarRecommendations) {
                 quickPicks, forgottenFavorites, listenAgain, topSongs, similarRecommendations ->
@@ -364,9 +376,9 @@ class HomeViewModel @Inject constructor(
                 accountPlaylists, homePage, explorePage, dailyDiscover, communityPlaylists ->
             HomeUiFeedB(accountPlaylists, homePage, explorePage, dailyDiscover, communityPlaylists)
         },
-        combine(allLocalItems, allYtItems, speedDialItems, selectedChip) {
-                allLocalItems, allYtItems, speedDialItems, selectedChip ->
-            HomeUiFeedC(allLocalItems, allYtItems, speedDialItems, selectedChip)
+        combine(allLocalItems, allYtItems, speedDialItems, recentItems, selectedChip) {
+                allLocalItems, allYtItems, speedDialItems, recentItems, selectedChip ->
+            HomeUiFeedC(allLocalItems, allYtItems, speedDialItems, recentItems, selectedChip)
         },
         combine(
             combine(isLoading, isRefreshing, isRandomizing, accountName, accountImageUrl) {
@@ -390,6 +402,7 @@ class HomeViewModel @Inject constructor(
             allLocalItems = c.allLocalItems,
             allYtItems = c.allYtItems,
             speedDialItems = c.speedDialItems,
+            recentItems = c.recentItems,
             selectedChip = c.selectedChip,
             isLoading = flagsPair.first.isLoading,
             isRefreshing = flagsPair.first.isRefreshing,

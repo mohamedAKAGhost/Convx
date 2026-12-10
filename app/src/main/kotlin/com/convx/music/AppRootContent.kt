@@ -91,6 +91,7 @@ import com.convx.music.constants.AppBackgroundColorKey
 import com.convx.music.constants.AppBarHeight
 import com.convx.music.constants.AppleMusicUiKey
 import com.convx.music.constants.DarkModeKey
+import com.convx.music.constants.DataSaverEnabledKey
 import com.convx.music.constants.DefaultOpenTabKey
 import com.convx.music.constants.DockedAccessoryHeight
 import com.convx.music.constants.EnableSettingsPopupKey
@@ -119,8 +120,15 @@ import com.convx.music.ui.component.AppFloatingNavBar
 import com.convx.music.ui.component.AppFloatingNowPlayingPill
 import com.convx.music.ui.component.AppFloatingSideBar
 import com.convx.music.ui.component.BottomSheetPage
+import com.convx.music.ui.component.CreatePlaylistDialog
+import com.convx.music.ui.component.FlatBottomNavBar
+import com.convx.music.ui.component.FlatBottomNavBarHeight
+import com.convx.music.ui.component.FlatBottomNavDataSaverStripHeight
 import com.convx.music.ui.component.FloatingMiniPlayerWidthFraction
 import com.convx.music.ui.component.ListenTogetherOverlay
+import com.convx.music.ui.component.ProfileDrawer
+import com.convx.music.ui.component.StreamMiniPlayerDockHeight
+import com.convx.music.ui.player.StreamMiniPlayer
 import com.convx.music.ui.component.LocalAppBackdrop
 import com.convx.music.ui.component.LocalAppBackdropFrozen
 import com.convx.music.ui.component.LocalAppMotionFrozen
@@ -518,6 +526,12 @@ internal fun AppRootContent(
                     // The expanded player always samples the shared backdrop.
                     !playerBottomSheetState.isCollapsed
 
+            val (dataSaverEnabled) = rememberPreference(DataSaverEnabledKey, defaultValue = false)
+            val usesInlineHeader = !showRail && (
+                (effectiveRoute == Screens.Home.route && !localOnlyMode) ||
+                    effectiveRoute == Screens.Search.route ||
+                    effectiveRoute == Screens.Library.route
+                )
             // Reserve a separate row only when the collapsed mini player sits above the dismissed anchor.
             val reservesStandaloneMini = playerBottomSheetState.collapsedBound > playerBottomSheetState.dismissedBound &&
                 !playerBottomSheetState.isDismissed
@@ -527,18 +541,21 @@ internal fun AppRootContent(
                 reservesStandaloneMini,
                 showRail,
                 hasDockedPlayerAccessory,
+                dataSaverEnabled,
+                usesInlineHeader,
                 sideBarContentInset,
                 inSearchInputScreen,
             ) {
                 var bottom = bottomInset
                 if (shouldShowNavigationBar && !showRail) {
-                    bottom += NavigationBarHeight
+                    bottom += FlatBottomNavBarHeight
+                    if (dataSaverEnabled) bottom += FlatBottomNavDataSaverStripHeight
                 }
                 if (reservesStandaloneMini && !inSearchInputScreen) bottom += MiniPlayerHeight
-                if (hasDockedPlayerAccessory) bottom += DockedAccessoryHeight
+                if (hasDockedPlayerAccessory) bottom += StreamMiniPlayerDockHeight
                 windowsInsets
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                    .add(WindowInsets(top = AppBarHeight, bottom = bottom))
+                    .add(WindowInsets(top = if (usesInlineHeader) 0.dp else AppBarHeight, bottom = bottom))
                     // Space for the floating side bar, carried the same way the
                     // bottom bar's space is: screens spend this as list content
                     // padding, so rows start clear of the panel but the list
@@ -634,11 +651,12 @@ internal fun AppRootContent(
                 com.convx.music.constants.ChipSortTypeKey,
                 com.convx.music.constants.LibraryFilter.LIBRARY,
             )
-            LaunchedEffect(effectiveRoute, listenTogetherInTopBar, showRail, libraryFilter) {
+            LaunchedEffect(effectiveRoute, listenTogetherInTopBar, showRail, libraryFilter, usesInlineHeader) {
                 val isListenTogetherScreen = effectiveRoute == Screens.ListenTogether.route ||
                     currentRoute == "listen_together_from_topbar"
                 shouldShowTopBar = effectiveRoute in topLevelScreens &&
                     effectiveRoute != "settings" &&
+                    !usesInlineHeader &&
                     !(effectiveRoute == Screens.Library.route && libraryFilter != com.convx.music.constants.LibraryFilter.LIBRARY) &&
                     !(isListenTogetherScreen && listenTogetherInTopBar)
             }
@@ -649,6 +667,8 @@ internal fun AppRootContent(
             }
             val snackbarHostState = remember { SnackbarHostState() }
             var showSettingDialoge by remember { mutableStateOf(false) }
+            var isProfileDrawerOpen by remember { mutableStateOf(false) }
+            var showCreatePlaylistDialog by remember { mutableStateOf(false) }
             val (enableSettingsPopup) = rememberPreference(EnableSettingsPopupKey, defaultValue = false)
 
             // One handler for the three avatar/profile entry points (top bar, side bar, nav graph).
@@ -769,6 +789,8 @@ internal fun AppRootContent(
                 LocalItemPrefs provides rememberItemPrefs(),
                 // Share one downloads collector across the app.
                 LocalDownloads provides downloads,
+                LocalOpenProfileDrawer provides { isProfileDrawerOpen = true },
+                LocalOpenCreatePlaylist provides { showCreatePlaylistDialog = true },
             ) {
 
                 // Sheet pages present as cards; popup menus leave the page in place.
@@ -781,10 +803,10 @@ internal fun AppRootContent(
 
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-                val onNavItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState, enterSearch) {
+                val onNavItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState, enterSearch, showRail) {
                     { screen: Screens, _: Boolean ->
                         if (playerBottomSheetState.isExpanded) playerBottomSheetState.collapseSoft()
-                        if (screen == Screens.Search) {
+                        if (screen == Screens.Search && showRail) {
                             enterSearch()
                         } else if (navController.currentDestination?.route == screen.route) {
                             navController.currentBackStackEntry?.savedStateHandle?.set("scrollToTop", true)
@@ -1170,66 +1192,39 @@ internal fun AppRootContent(
                                 }
                             }
 
-                            // Album, artist and playlist routes keep the floating nav bar and its mini player in the dark palette.
-                val darkRouteActive = com.convx.music.ui.theme.isForcedDarkRoute(currentRoute)
-                // Keep glass chrome outside its captured content to avoid a recursive RenderNode draw.
-                            ForcedDarkScope(enabled = darkRouteActive) {
-                            CompositionLocalProvider(LocalPooledGlass provides pooledGlass) {
-                                val menuState = LocalMenuState.current
-                                val bottomSheetPageState = LocalBottomSheetPageState.current
-                                AppFloatingNavBar(
-                                    navigationItems = floatingNavigationItems,
+                            // Clean flat bottom chrome: StreamMiniPlayer docked directly above FlatBottomNavBar.
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        val playerProgress = playerBottomSheetState.progress.coerceIn(0f, 1f)
+                                        val navBarHeightPx = navigationBarHeight.toPx()
+                                        val navRatio = if (NavigationBarHeight.toPx() > 0f) {
+                                            (navBarHeightPx / NavigationBarHeight.toPx()).coerceIn(0f, 1f)
+                                        } else 0f
+                                        val hideFraction = maxOf(playerProgress, 1f - navRatio)
+                                        alpha = (1f - hideFraction * 1.4f).coerceIn(0f, 1f)
+                                        translationY = size.height * hideFraction
+                                    },
+                            ) {
+                                if (hasDockedPlayerAccessory) {
+                                    StreamMiniPlayer(
+                                        onExpand = { playerBottomSheetState.expandSoft() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                                FlatBottomNavBar(
                                     currentRoute = effectiveRoute,
-                                    onItemClick = onNavItemClick,
-                                    scrollConnection = floatingNavBarScrollConnection,
+                                    onTabClick = { screen ->
+                                        onNavItemClick(screen, effectiveRoute == screen.route)
+                                    },
+                                    onCreateClick = { showCreatePlaylistDialog = true },
+                                    dataSaverEnabled = dataSaverEnabled,
                                     pureBlack = pureBlack,
-                                    showPlayerAccessory = hasDockedPlayerAccessory,
-                                    onAccessoryClick = { playerBottomSheetState.expandSoft() },
-                                    onAccessoryLyricsClick = {
-                                        playerBottomSheetState.expandSoft()
-                                        playerConnection?.requestShowLyrics?.value = true
-                                    },
-                                    onAccessoryQueueClick = {
-                                        playerBottomSheetState.expandSoft()
-                                        playerConnection?.requestShowQueue?.value = true
-                                    },
-                                    // Long-press the mini bar for the same quick-actions menu a
-                                    // long-pressed row opens elsewhere (reference: menu pop up.jpg).
-                                    onAccessoryLongClick = {
-                                        val metadata = playerConnection?.mediaMetadata?.value
-                                        if (metadata != null) {
-                                            menuState.show {
-                                                PlayerMenu(
-                                                    mediaMetadata = metadata,
-                                                    navController = navController,
-                                                    playerBottomSheetState = playerBottomSheetState,
-                                                    onShowDetailsDialog = {
-                                                        bottomSheetPageState.showFloating { ShowMediaInfo(metadata.id) }
-                                                    },
-                                                    onDismiss = menuState::dismiss,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    tabContextMenu = { screen -> navTabContextMenu(screen, navController) },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .widthIn(max = 500.dp)
-                                        .padding(horizontal = AppleTokens.Gutter)
-                                        .padding(bottom = bottomInset + 8.dp)
-                                        .graphicsLayer {
-                                            val hiddenOffset =
-                                                size.height + (bottomInset + 8.dp).toPx()
-                                            val navBarHeightPx = navigationBarHeight.toPx()
-                                            translationY = if (navBarHeightPx == 0f) {
-                                                hiddenOffset
-                                            } else {
-                                                hiddenOffset * (1 - navBarHeightPx / NavigationBarHeight.toPx())
-                                            }
-
-                                        }
                                 )
-                            }
                             }
                         }
                     } else {
@@ -1334,6 +1329,25 @@ internal fun AppRootContent(
                         },
                     )
                 }
+
+                if (showCreatePlaylistDialog) {
+                    CreatePlaylistDialog(
+                        onDismiss = { showCreatePlaylistDialog = false },
+                    )
+                }
+
+                ProfileDrawer(
+                    isOpen = isProfileDrawerOpen,
+                    accountImageUrl = accountImageUrl,
+                    accountName = sidebarAccountName,
+                    pureBlack = pureBlack,
+                    onDismiss = { isProfileDrawerOpen = false },
+                    onNavigate = { route ->
+                        isProfileDrawerOpen = false
+                        navController.navigateToAppRoute(route)
+                    },
+                )
+
                 com.convx.music.ui.player.FullscreenVideoOverlay(fullscreenVideo)
             }
         }

@@ -514,6 +514,17 @@ class SpotifyImportViewModel @Inject constructor(
         }.awaitAll().filterNotNull()
     }
 
+    fun importAll() {
+        val state = _uiState.value
+        val allIds = buildList {
+            if (state.likedSongsCount > 0) add("liked_songs")
+            addAll(state.playlists.map { it.id })
+        }
+        if (allIds.isNotEmpty()) {
+            startImport(allIds)
+        }
+    }
+
     fun startImport(selectedIds: List<String>) {
         importJob?.cancel()
         importJob = viewModelScope.launch(Dispatchers.IO) {
@@ -559,6 +570,18 @@ class SpotifyImportViewModel @Inject constructor(
 
                         matchedMedia.forEach { metadata ->
                             insert(metadata)
+                            if (id == "liked_songs") {
+                                val existing = getSongByIdBlocking(metadata.id)?.song
+                                if (existing != null && !existing.liked) {
+                                    update(
+                                        existing.copy(
+                                            liked = true,
+                                            likedDate = existing.likedDate ?: now,
+                                            inLibrary = existing.inLibrary ?: now,
+                                        ),
+                                    )
+                                }
+                            }
                         }
 
                         clearPlaylist(importData.localPlaylistId)

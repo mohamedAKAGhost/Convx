@@ -169,6 +169,7 @@ import com.convx.music.ui.component.SpotlightCardArtworkSize
 import com.convx.music.ui.component.SpotlightCardInfoHeight
 import com.convx.music.db.entities.Album
 import com.convx.music.db.entities.Artist
+import com.convx.music.db.entities.LocalItem
 import com.convx.music.db.entities.Playlist
 import com.convx.music.db.entities.PlaylistEntity
 import com.convx.music.db.entities.Song
@@ -183,8 +184,10 @@ import com.convx.music.ui.utils.artistRoute
 import com.convx.music.ui.utils.localPlaylistRoute
 import com.convx.music.ui.utils.onlinePlaylistRoute
 import com.convx.music.LocalDatabase
+import com.convx.music.LocalOpenProfileDrawer
 import com.convx.music.LocalPlayerAwareWindowInsets
 import com.convx.music.LocalPlayerConnection
+import com.convx.music.LocalTabView
 import com.convx.music.models.MediaMetadata
 import com.convx.music.models.SimilarRecommendation
 import com.convx.music.models.toMediaMetadata
@@ -556,25 +559,141 @@ fun HomeScreen(
                     isScrolling = remember(lazylistState) { { lazylistState.isScrollInProgress } },
                 )
 
+                val openProfileDrawer = LocalOpenProfileDrawer.current
+                val showRail = LocalTabView.current
+                val recentItems = homeState.recentItems
+
+                val quickPickItems = remember(
+                    homeState.speedDialItems,
+                    recentItems,
+                    allLocalItems,
+                    quickPicks,
+                ) {
+                    val primary = homeState.speedDialItems.map { item ->
+                        HomeQuickPickItem(
+                            id = item.id,
+                            title = item.title,
+                            thumbnailUrl = item.thumbnail,
+                            isArtist = item is ArtistItem,
+                            sourceItem = item,
+                        )
+                    }
+                    val secondary = recentItems.map { song ->
+                        HomeQuickPickItem(
+                            id = song.id,
+                            title = song.song.title,
+                            thumbnailUrl = song.song.thumbnailUrl,
+                            isArtist = false,
+                            sourceItem = song,
+                        )
+                    } + allLocalItems.map { local ->
+                        HomeQuickPickItem(
+                            id = local.id,
+                            title = local.title,
+                            thumbnailUrl = local.thumbnailUrl,
+                            isArtist = local is Artist,
+                            sourceItem = local,
+                        )
+                    }
+                    val fallback = quickPicks.orEmpty().map { song ->
+                        HomeQuickPickItem(
+                            id = song.id,
+                            title = song.song.title,
+                            thumbnailUrl = song.song.thumbnailUrl,
+                            isArtist = false,
+                            sourceItem = song,
+                        )
+                    }
+                    HomeQuickPickModel.buildQuickPickItems(
+                        primary = primary,
+                        secondary = secondary,
+                        fallback = fallback,
+                    )
+                }
+
                 LazyColumn(
                     state = lazylistState,
                     modifier = Modifier.nestedScroll(feedScrollTracker),
-                    // Sections had nothing but NavigationTitle's own 12dp padding
-                    // between them — ran into each other, felt cramped.
                     verticalArrangement = Arrangement.spacedBy(AppPage.ItemSpacing),
                     contentPadding = run {
                         val ins = LocalPlayerAwareWindowInsets.current.asPaddingValues()
                         val dir = LocalLayoutDirection.current
                         PaddingValues(
                             start = ins.calculateStartPadding(dir),
-                            top = maxOf(ins.calculateTopPadding(), if (sideInset > 0.dp) 96.dp else 116.dp),
+                            top = if (showRail) maxOf(ins.calculateTopPadding(), 96.dp) else 0.dp,
                             end = ins.calculateRightPadding(dir),
                             bottom = ins.calculateBottomPadding(),
                         )
                     },
                 ) {
-                    // Apple Music's "Transfer music" card, pointed at our one import path:
-                    // signing in to YouTube Music. Gone for good once dismissed or signed in.
+                    item(key = "home_inline_header", contentType = "home_feed_filters") {
+                        HomeInlineHeaderRow(
+                            accountImageUrl = url,
+                            accountName = homeState.accountName,
+                            onAvatarClick = openProfileDrawer,
+                            moodChips = if (showMoodFilters) {
+                                homePage?.chips.orEmpty().filter { it.endpoint?.browseId?.isNotBlank() == true }
+                            } else {
+                                emptyList()
+                            },
+                            selectedChip = shownChip,
+                            onSelected = viewModel::toggleChip,
+                            scrollState = filterScrollState,
+                            showAvatar = !showRail,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+
+                    if (selectedChip == null && pendingChip == null && quickPickItems.isNotEmpty()) {
+                        item(key = "home_quick_pick_grid", contentType = "quick_pick_grid") {
+                            HomeQuickPickGrid(
+                                items = quickPickItems,
+                                onItemClick = { pick ->
+                                    when (val src = pick.sourceItem) {
+                                        is YTItem -> deps.openYtItem(src)
+                                        is LocalItem -> onLocalItemClick(src)
+                                    }
+                                },
+                                onItemLongClick = { pick ->
+                                    when (val src = pick.sourceItem) {
+                                        is YTItem -> deps.showYtItemMenu(src)
+                                        is Song -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            menuState.show {
+                                                SongMenu(
+                                                    originalSong = src,
+                                                    navController = navController,
+                                                    onDismiss = menuState::dismiss,
+                                                )
+                                            }
+                                        }
+                                        is Album -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            menuState.show {
+                                                AlbumMenu(
+                                                    originalAlbum = src,
+                                                    navController = navController,
+                                                    onDismiss = menuState::dismiss,
+                                                )
+                                            }
+                                        }
+                                        is Artist -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            menuState.show {
+                                                ArtistMenu(
+                                                    originalArtist = src,
+                                                    coroutineScope = scope,
+                                                    onDismiss = menuState::dismiss,
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+
                     if (
                         selectedChip == null && !isLoggedIn && !signInCardDismissed
                     ) {
@@ -585,17 +704,6 @@ fun HomeScreen(
                                 modifier = Modifier.animateItem(),
                             )
                         }
-                    }
-
-                    item(key = "home_feed_filters", contentType = "home_feed_filters") {
-                        HomeFeedFilterRow(
-                            moodChips = if (showMoodFilters) homePage?.chips.orEmpty().filter { it.endpoint?.browseId?.isNotBlank() == true } else emptyList(),
-                            selectedChip = shownChip,
-                            onSelected = viewModel::toggleChip,
-                            scrollState = filterScrollState,
-                            sideInset = sideInset,
-                            modifier = Modifier.animateItem(),
-                        )
                     }
 
                     if (selectedChip == null) {
@@ -668,6 +776,11 @@ fun HomeScreen(
                     } else if (selectedChip != null) {
                         chipFeedContent(deps, homePage)
                     } else {
+                        recentsSection(
+                            deps = deps,
+                            recentItems = recentItems,
+                            mediaMetadata = mediaMetadataState,
+                        )
                         figmaHomeContent(
                             deps = deps,
                             mediaMetadata = mediaMetadataState,

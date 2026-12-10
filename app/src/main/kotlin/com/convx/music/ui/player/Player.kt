@@ -1599,6 +1599,7 @@ fun BottomSheetPlayer(
                     state = state,
                     navController = navController,
                     modifier = Modifier,
+                    isSheetExpanded = !state.isCollapsed,
                 )
             }
             return@BottomSheet

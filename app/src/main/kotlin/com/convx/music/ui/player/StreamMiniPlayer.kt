@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,11 +51,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
 import coil3.imageLoader
@@ -63,23 +68,56 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.convx.music.LocalPlayerConnection
 import com.convx.music.R
+import com.convx.music.core.AudioDeviceMenu
 import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.Text
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
+ * Self-contained compact dark-tinted mini-player bar for docking above the bottom navigation bar.
+ * Polls playback progress internally (paused-aware & track-change-aware) when no [ProgressState] is supplied.
+ */
+@Composable
+fun StreamMiniPlayer(
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    StreamMiniPlayerContent(
+        progressState = null,
+        modifier = modifier,
+        onExpand = onExpand,
+    )
+}
+
+/**
  * Compact dark-tinted mini-player bar matching [StreamPlayer]:
- * rounded artwork, swipe-to-skip track info, like & play/pause controls,
- * and a slim bottom progress line drawn in the draw phase.
+ * rounded artwork, combined "Title • Artist" marquee + live green audio output line,
+ * audio-device switcher, circular +/check save toggle, play/pause, and a slim 2dp bottom progress line.
  */
 @Composable
 fun StreamMiniPlayer(
     progressState: ProgressState,
     modifier: Modifier = Modifier,
+    onExpand: (() -> Unit)? = null,
+) {
+    StreamMiniPlayerContent(
+        progressState = progressState,
+        modifier = modifier,
+        onExpand = onExpand,
+    )
+}
+
+@Composable
+private fun StreamMiniPlayerContent(
+    progressState: ProgressState?,
+    modifier: Modifier,
+    onExpand: (() -> Unit)?,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -90,6 +128,29 @@ fun StreamMiniPlayer(
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
     val canSkipNext by playerConnection.canSkipNext.collectAsStateWithLifecycle()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsStateWithLifecycle()
+    val audioOutput by rememberActiveAudioOutput()
+
+    var showAudioDevices by remember { mutableStateOf(false) }
+
+    var polledProgress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playerConnection, progressState, isPlaying, mediaMetadata?.id) {
+        if (progressState != null) return@LaunchedEffect
+        val player = playerConnection.player
+        fun updateProgress() {
+            val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+            polledProgress = if (dur > 0L) {
+                (player.currentPosition.coerceAtLeast(0L).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }
+        updateProgress()
+        if (!isPlaying) return@LaunchedEffect
+        while (isActive) {
+            delay(250L)
+            updateProgress()
+        }
+    }
 
     val isLiked = currentSong?.song?.liked == true
     val palette = rememberStreamArtworkPalette(mediaMetadata?.thumbnailUrl)
@@ -102,19 +163,39 @@ fun StreamMiniPlayer(
 
     val swipeOffsetX = remember { Animatable(0f) }
 
+    val titleText = mediaMetadata?.title.orEmpty().ifBlank { stringResource(R.string.not_playing) }
+    val artistText = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
+    val titleArtistAnnotated = remember(titleText, artistText) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                append(titleText)
+            }
+            if (artistText.isNotBlank()) {
+                withStyle(SpanStyle(color = Color.White.copy(alpha = 0.70f), fontWeight = FontWeight.Normal)) {
+                    append(" • ")
+                    append(artistText)
+                }
+            }
+        }
+    }
+    val activeDeviceName = audioOutput?.name?.takeIf { it.isNotBlank() }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .height(58.dp)
             .clip(ContinuousRoundedRectangle(10.dp))
-            .background(animatedSurface),
+            .background(animatedSurface)
+            .then(
+                if (onExpand != null) Modifier.clickable(onClick = onExpand) else Modifier,
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 8.dp, end = 10.dp, bottom = 2.dp),
+                .padding(start = 8.dp, end = 6.dp, bottom = 2.dp),
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -167,38 +248,57 @@ fun StreamMiniPlayer(
                     },
             ) {
                 Text(
-                    text = mediaMetadata?.title.orEmpty().ifBlank { stringResource(R.string.not_playing) },
-                    color = Color.White,
+                    text = titleArtistAnnotated,
                     fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.basicMarquee(),
                 )
-                Text(
-                    text = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (activeDeviceName != null) {
+                    Spacer(Modifier.height(1.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(audioOutputIconRes(audioOutput?.type)),
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = activeDeviceName,
+                            color = accentColor,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
 
             StreamMiniIconButton(
-                onClick = playerConnection::toggleLike,
-                contentDescription = stringResource(R.string.like),
+                onClick = { showAudioDevices = true },
+                contentDescription = stringResource(R.string.stream_player_audio_output),
             ) {
                 Icon(
-                    painter = painterResource(
-                        if (isLiked) R.drawable.ic_widget_heart_nav else R.drawable.ic_widget_heart_outline_nav,
-                    ),
-                    contentDescription = stringResource(R.string.like),
-                    tint = if (isLiked) accentColor else Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier.size(21.dp),
+                    painter = painterResource(audioOutputIconRes(audioOutput?.type)),
+                    contentDescription = stringResource(R.string.stream_player_audio_output),
+                    tint = if (activeDeviceName != null) accentColor else Color.White.copy(alpha = 0.80f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
+
+            StreamSaveToggleButton(
+                isSaved = isLiked,
+                accentColor = accentColor,
+                onClick = playerConnection::toggleLike,
+                circleSize = 22.dp,
+                touchTargetSize = 36.dp,
+            )
 
             StreamMiniIconButton(
                 onClick = playerConnection::togglePlayPause,
@@ -223,7 +323,7 @@ fun StreamMiniPlayer(
                 .padding(horizontal = 8.dp)
                 .height(2.dp),
         ) {
-            val fraction = progressState.progress
+            val fraction = progressState?.progress ?: polledProgress
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(
                 color = Color.White.copy(alpha = 0.22f),
@@ -240,6 +340,10 @@ fun StreamMiniPlayer(
                 )
             }
         }
+    }
+
+    if (showAudioDevices) {
+        AudioDeviceMenu(onDismiss = { showAudioDevices = false })
     }
 }
 

@@ -146,11 +146,11 @@ fun darkIosColors(accent: Color = Color(0xFF0A84FF)): IosColors = IosColors(
     quaternarySystemFill = Color(0x2E767680),
     separator = Color(0x99545458),
     opaqueSeparator = Color(0xFF38383A),
-    // Dark system backgrounds use true black.
-    systemBackground = Color(0xFF000000),
+    // Deep dark canvas surface; pureBlack opt-in overrides to #000000 in ConvxTheme.
+    systemBackground = Color(0xFF121212),
     secondarySystemBackground = Color(0xFF1C1C1E),
     tertiarySystemBackground = Color(0xFF2C2C2E),
-    systemGroupedBackground = Color(0xFF000000),
+    systemGroupedBackground = Color(0xFF121212),
     secondarySystemGroupedBackground = Color(0xFF1C1C1E),
     tertiarySystemGroupedBackground = Color(0xFF2C2C2E),
     accent = accent,

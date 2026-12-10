@@ -9,9 +9,13 @@ import com.convx.music.ui.component.sf
 import com.convx.music.ui.component.SymbolIcon
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyRow
@@ -47,7 +51,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -336,11 +344,94 @@ internal fun LazyListScope.dailyDiscoverSection(
     }
 }
 
+private val HomeShelfMutedColor = Color(0xFFB3B3B3)
+
+/** Bold 22sp Home section header with optional right-aligned action (e.g. "Show all"). */
+@Composable
+internal fun HomeShelfHeader(
+    title: String,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 22.sp,
+            lineHeight = 26.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = actionLabel,
+                color = HomeShelfMutedColor,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClick = onActionClick)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** "Recents" horizontal shelf backed by database.events() with "Show all" -> "history". */
+internal fun LazyListScope.recentsSection(
+    deps: HomeSectionDeps,
+    recentItems: List<Song>,
+    mediaMetadata: State<MediaMetadata?>,
+) {
+    val items = recentItems.distinctBy { it.id }.take(12)
+    if (items.isEmpty()) return
+
+    item(key = "home_recents_title", contentType = "section_title") {
+        HomeShelfHeader(
+            title = stringResource(R.string.home_recents),
+            actionLabel = stringResource(R.string.home_show_all),
+            onActionClick = { deps.navController.navigate("history") },
+            modifier = Modifier.animateItem(),
+        )
+    }
+    shelfRow(
+        key = "home_recents_list",
+        deps = deps,
+        entries = items.map { it.toShelfEntry(deps, mediaMetadata) },
+        compact = true,
+    )
+}
+
 internal fun LazyListScope.listenAgainSection(
     deps: HomeSectionDeps,
     sectionData: HomePage.Section?,
 ) {
-    remoteHomePageSection(deps, "listen_again", sectionData, RemoteShelfStyle.Compact)
+    sectionData?.items?.distinctBy { it.id }?.takeIf { it.isNotEmpty() }?.let { items ->
+        item(key = "listen_again_title", contentType = "section_title") {
+            HomeShelfHeader(
+                title = stringResource(R.string.home_jump_back_in),
+                modifier = Modifier.animateItem(),
+            )
+        }
+        shelfRow(
+            key = "listen_again_list",
+            deps = deps,
+            entries = items.map { it.toShelfEntry(deps) },
+            compact = true,
+        )
+    }
 }
 
 /** Shows up to ten top songs in a compact numbered list. */
@@ -538,39 +629,58 @@ internal fun LazyListScope.similarRecommendationsSection(
             }
             val albumArtworkUrl = recommendation.title.thumbnailUrl
             com.convx.music.ui.utils.ArtworkSourceHost(Modifier.animateItem()) { sourceModifier ->
-            val artworkOwner = com.convx.music.ui.utils.rememberArtworkSourceOwner()
-            NavigationTitle(
-                label = stringResource(R.string.similar_to),
-                title = recommendation.title.title,
-                thumbnail = recommendation.title.thumbnailUrl?.let { thumbnailUrl ->
-                    {
-                        val shape =
-                            if (recommendation.title is Artist) CircleShape else RoundedCornerShape(
-                                ThumbnailCornerRadius
-                            )
+                val artworkOwner = com.convx.music.ui.utils.rememberArtworkSourceOwner()
+                Row(
+                    modifier = sourceModifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) {
+                            when (recommendation.title) {
+                                is Song -> recommendation.title.album?.let { album ->
+                                    deps.navController.navigate(albumRoute(album.id, recommendation.title.thumbnailUrl))
+                                }
+                                is Album -> deps.navController.navigate(albumRoute(recommendation.title.id, recommendation.title.thumbnailUrl))
+                                is Artist -> deps.navController.navigate(artistRoute(recommendation.title.id, recommendation.title.thumbnailUrl))
+                                is Playlist -> {}
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!albumArtworkUrl.isNullOrBlank()) {
+                        val shape = if (recommendation.title is Artist) CircleShape else RoundedCornerShape(6.dp)
                         AsyncImage(
-                            model = thumbnailUrl,
-                            onSuccess = com.convx.music.ui.utils.sharedArtworkImageListener(artworkOwner, thumbnailUrl),
+                            model = albumArtworkUrl,
+                            onSuccess = com.convx.music.ui.utils.sharedArtworkImageListener(artworkOwner, albumArtworkUrl),
                             contentDescription = null,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .sharedArtworkSource(albumArtworkId, albumArtworkUrl, artworkOwner)
-                                .size(ListThumbnailSize)
-                                .clip(shape)
+                                .size(44.dp)
+                                .clip(shape),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.home_more_like),
+                            color = HomeShelfMutedColor,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = recommendation.title.title,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                },
-                onClick = {
-                    when (recommendation.title) {
-                        is Song -> recommendation.title.album?.let { album ->
-                            deps.navController.navigate(albumRoute(album.id, recommendation.title.thumbnailUrl))
-                        }
-                        is Album -> deps.navController.navigate(albumRoute(recommendation.title.id, recommendation.title.thumbnailUrl))
-                        is Artist -> deps.navController.navigate(artistRoute(recommendation.title.id, recommendation.title.thumbnailUrl))
-                        is Playlist -> {}
-                    }
-                },
-                modifier = sourceModifier,
-            )
+                }
             }
         }
         shelfRow(
