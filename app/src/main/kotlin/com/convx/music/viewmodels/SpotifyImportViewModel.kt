@@ -13,6 +13,7 @@ import com.music.spotify.SpotifyMapper
 import com.music.spotify.models.SpotifyPlaylist
 import com.music.spotify.models.SpotifyImage
 import com.music.spotify.models.SpotifyTrack
+import com.convx.music.constants.AccountNameKey
 import com.convx.music.constants.SpotifySessionKey
 import com.convx.music.db.MusicDatabase
 import com.convx.music.db.entities.ArtistEntity
@@ -134,6 +135,17 @@ class SpotifyImportViewModel @Inject constructor(
         }
     }
 
+    private suspend fun syncProfileToAccountState(name: String?, avatarUrl: String?) {
+        if (!avatarUrl.isNullOrBlank()) {
+            AccountImageState.url.value = avatarUrl
+        }
+        if (!name.isNullOrBlank()) {
+            context.dataStore.edit { prefs ->
+                prefs[AccountNameKey] = name
+            }
+        }
+    }
+
     private suspend fun ensureAuthenticated(forceRefresh: Boolean = false): SpotifySession = authMutex.withLock {
         val session = getSession() ?: throw IllegalStateException("Not connected to Spotify")
         if (!forceRefresh && session.accessToken != null && session.expiresAt > System.currentTimeMillis() + 60_000L) {
@@ -166,6 +178,7 @@ class SpotifyImportViewModel @Inject constructor(
             accountAvatarUrl = profile?.images?.firstOrNull()?.url
         )
         saveSession(newSession)
+        syncProfileToAccountState(newSession.accountName, newSession.accountAvatarUrl)
         _uiState.update {
             it.copy(
                 isAuthenticated = true,
@@ -188,6 +201,7 @@ class SpotifyImportViewModel @Inject constructor(
                 if (session.accessToken != null && session.expiresAt > System.currentTimeMillis() + 60_000L) {
                     Spotify.accessToken = session.accessToken
                     Spotify.clientId = session.clientId.orEmpty()
+                    syncProfileToAccountState(session.accountName, session.accountAvatarUrl)
                     _uiState.update {
                         it.copy(
                             isAuthenticated = true,
@@ -277,13 +291,15 @@ class SpotifyImportViewModel @Inject constructor(
                     if (offset >= page.total || page.items.size < limit) break
                 }
 
+                val avatarUrl = meResult.images.firstOrNull()?.url
+                syncProfileToAccountState(meResult.displayName, avatarUrl)
                 _uiState.update {
                     it.copy(
                         playlists = playlistsList,
                         likedSongsCount = likedSongsResult.total,
                         isLoading = false,
                         accountName = meResult.displayName.orEmpty(),
-                        accountAvatarUrl = meResult.images.firstOrNull()?.url
+                        accountAvatarUrl = avatarUrl
                     )
                 }
             } catch (e: Exception) {
@@ -358,10 +374,18 @@ class SpotifyImportViewModel @Inject constructor(
     fun logout() {
         homeFeedJob?.cancel()
         homeFeedJob = null
+        val prevAvatar = _uiState.value.accountAvatarUrl
+        val prevName = _uiState.value.accountName
         viewModelScope.launch(Dispatchers.IO) {
             SpotifyAuth.clearWebSession()
             context.dataStore.edit { prefs ->
                 prefs.remove(SpotifySessionKey)
+                if (prevName.isNotBlank() && prefs[AccountNameKey] == prevName) {
+                    prefs.remove(AccountNameKey)
+                }
+            }
+            if (!prevAvatar.isNullOrBlank() && AccountImageState.url.value == prevAvatar) {
+                AccountImageState.url.value = null
             }
             Spotify.accessToken = null
             Spotify.clientId = ""

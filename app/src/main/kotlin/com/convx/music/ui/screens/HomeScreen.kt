@@ -251,6 +251,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.convx.music.viewmodels.DailyDiscoverItem
+import com.convx.music.viewmodels.SpotifyImportViewModel
+import com.convx.music.ui.component.DefaultDialog
+import com.convx.music.ui.ios.compat.LinearProgressIndicator
+import com.convx.music.ui.ios.compat.TextButton
+import com.music.spotify.SpotifyHomeItem
+import com.music.spotify.SpotifyHomeShelf
+import androidx.compose.foundation.layout.aspectRatio
 
 
 /** Maximum number of recommendation sections included in the home feed. */
@@ -340,10 +347,17 @@ fun HomeScreen(
     val wrappedState by viewModel.wrappedManager.state.collectAsStateWithLifecycle()
     val isWrappedDataReady = wrappedState.isDataReady
 
+    val spotifyViewModel: SpotifyImportViewModel = hiltViewModel()
+    val spotifyState by spotifyViewModel.uiState.collectAsStateWithLifecycle()
+    val spotifyImportProgress by spotifyViewModel.importProgress.collectAsStateWithLifecycle()
+
     val isLoggedIn = remember(innerTubeCookie) {
         "SAPISID" in parseCookieString(innerTubeCookie)
     }
-    val url = if (isLoggedIn) accountImageUrl else null
+    val url = spotifyState.accountAvatarUrl?.takeIf { it.isNotBlank() }
+        ?: if (isLoggedIn) accountImageUrl else null
+    val effectiveAccountName = spotifyState.accountName.takeIf { it.isNotBlank() }
+        ?: homeState.accountName
     val (signInCardDismissed, setSignInCardDismissed) = rememberPreference(HomeSignInCardDismissedKey, false)
 
     val scope = rememberCoroutineScope()
@@ -629,7 +643,7 @@ fun HomeScreen(
                     item(key = "home_inline_header", contentType = "home_feed_filters") {
                         HomeInlineHeaderRow(
                             accountImageUrl = url,
-                            accountName = homeState.accountName,
+                            accountName = effectiveAccountName,
                             onAvatarClick = openProfileDrawer,
                             moodChips = if (showMoodFilters) {
                                 homePage?.chips.orEmpty().filter { it.endpoint?.browseId?.isNotBlank() == true }
@@ -695,11 +709,11 @@ fun HomeScreen(
                     }
 
                     if (
-                        selectedChip == null && !isLoggedIn && !signInCardDismissed
+                        selectedChip == null && !isLoggedIn && !spotifyState.isAuthenticated && !signInCardDismissed
                     ) {
                         item(key = "sign_in_card", contentType = "sign_in_card") {
                             HomeSignInCard(
-                                onGetStarted = { navController.navigate("login") },
+                                onGetStarted = { navController.navigate("settings/spotify") },
                                 onDismiss = { setSignInCardDismissed(true) },
                                 modifier = Modifier.animateItem(),
                             )
@@ -776,6 +790,20 @@ fun HomeScreen(
                     } else if (selectedChip != null) {
                         chipFeedContent(deps, homePage)
                     } else {
+                        if (spotifyState.isAuthenticated && spotifyState.homeShelves.isNotEmpty()) {
+                            spotifyState.homeShelves.forEachIndexed { shelfIndex, shelf ->
+                                item(
+                                    key = "spotify_home_shelf_${shelfIndex}_${shelf.title}",
+                                    contentType = "spotify_home_shelf",
+                                ) {
+                                    HomeSpotifyShelfRow(
+                                        shelf = shelf,
+                                        onItemClick = spotifyViewModel::importHomePlaylist,
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                            }
+                        }
                         recentsSection(
                             deps = deps,
                             recentItems = recentItems,
@@ -904,6 +932,133 @@ fun HomeScreen(
                 }
             }
         }
+        }
+
+        spotifyImportProgress?.let { progress ->
+            val isFinished = progress.isFinished || progress.percent >= 1f
+            DefaultDialog(
+                onDismiss = {
+                    if (isFinished) {
+                        spotifyViewModel.dismissImportProgress()
+                    } else {
+                        spotifyViewModel.cancelImport()
+                    }
+                },
+                title = {
+                    Text(
+                        text = if (isFinished) {
+                            stringResource(R.string.spotify_import_complete)
+                        } else {
+                            stringResource(R.string.spotify_import_in_progress)
+                        }
+                    )
+                },
+                buttons = {
+                    if (isFinished) {
+                        Button(
+                            onClick = { spotifyViewModel.dismissImportProgress() },
+                            shape = CircleShape,
+                        ) {
+                            Text(stringResource(android.R.string.ok))
+                        }
+                    } else {
+                        TextButton(onClick = { spotifyViewModel.cancelImport() }) {
+                            Text(stringResource(android.R.string.cancel))
+                        }
+                    }
+                },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.playlists) + ": " + progress.playlistName,
+                        style = AppTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = AppTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (isFinished) {
+                            stringResource(
+                                R.string.spotify_imported_songs_count,
+                                progress.currentSongIndex,
+                                progress.totalSongs,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.spotify_importing_songs_count,
+                                progress.currentSongIndex,
+                                progress.totalSongs,
+                            )
+                        },
+                        style = AppTheme.typography.bodyMedium,
+                        color = AppTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(
+                        progress = { progress.percent },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        color = AppTheme.colorScheme.primary,
+                        trackColor = AppTheme.colorScheme.surfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSpotifyShelfRow(
+    shelf: SpotifyHomeShelf,
+    onItemClick: (SpotifyHomeItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        NavigationTitle(
+            title = shelf.title,
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(shelf.items, key = SpotifyHomeItem::uri) { item ->
+                Column(
+                    modifier = Modifier
+                        .width(152.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onItemClick(item) },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AsyncImage(
+                        model = item.artworkUrl,
+                        contentDescription = item.title,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF282828)),
+                        contentScale = ContentScale.Crop,
+                        error = painterResource(R.drawable.spotify),
+                        placeholder = painterResource(R.drawable.spotify),
+                    )
+                    Text(
+                        text = item.title,
+                        style = AppTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = AppTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

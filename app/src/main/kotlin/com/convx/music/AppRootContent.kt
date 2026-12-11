@@ -289,8 +289,21 @@ internal fun AppRootContent(
             val navigationArtwork = remember(navController) { com.convx.music.ui.utils.NavigationArtworkState() }
             InstallMorphNavListener(navController, navigationArtwork)
 
-            val accountImageUrl by AccountImageState.url.collectAsStateWithLifecycle()
-            val (sidebarAccountName) = rememberPreference(com.convx.music.constants.AccountNameKey, "")
+            val rawAccountImageUrl by AccountImageState.url.collectAsStateWithLifecycle()
+            val (rawSidebarAccountName) = rememberPreference(com.convx.music.constants.AccountNameKey, "")
+            val (spotifySessionJson) = rememberPreference(com.convx.music.constants.SpotifySessionKey, "")
+            val spotifySession = remember(spotifySessionJson) {
+                if (spotifySessionJson.isBlank()) {
+                    null
+                } else {
+                    runCatching {
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                            .decodeFromString<com.convx.music.viewmodels.SpotifySession>(spotifySessionJson)
+                    }.getOrNull()
+                }
+            }
+            val accountImageUrl = spotifySession?.accountAvatarUrl?.takeIf { it.isNotBlank() } ?: rawAccountImageUrl
+            val sidebarAccountName = spotifySession?.accountName?.takeIf { it.isNotBlank() } ?: rawSidebarAccountName
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val (previousTab, setPreviousTab) = rememberSaveable { mutableStateOf("home") }
 

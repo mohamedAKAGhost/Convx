@@ -167,7 +167,7 @@ fun ProfileDrawer(
                         .fillMaxWidth()
                         .clickable(role = Role.Button) {
                             onDismiss()
-                            onNavigate("account")
+                            onNavigate("settings/spotify")
                         }
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -212,7 +212,7 @@ fun ProfileDrawer(
                         .fillMaxWidth()
                         .clickable(role = Role.Button) {
                             onDismiss()
-                            onNavigate("login")
+                            onNavigate("settings/spotify")
                         }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
