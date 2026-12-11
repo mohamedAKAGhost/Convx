@@ -669,8 +669,8 @@ internal fun AppRootContent(
                     currentRoute == "listen_together_from_topbar"
                 shouldShowTopBar = effectiveRoute in topLevelScreens &&
                     effectiveRoute != "settings" &&
+                    effectiveRoute != Screens.Library.route &&
                     !usesInlineHeader &&
-                    !(effectiveRoute == Screens.Library.route && libraryFilter != com.convx.music.constants.LibraryFilter.LIBRARY) &&
                     !(isListenTogetherScreen && listenTogetherInTopBar)
             }
 
