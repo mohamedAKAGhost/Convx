@@ -26,9 +26,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +56,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -76,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +91,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -108,6 +115,7 @@ import com.convx.music.constants.DeeplFormalityKey
 import com.convx.music.constants.OpenRouterApiKey
 import com.convx.music.constants.OpenRouterBaseUrlKey
 import com.convx.music.constants.OpenRouterModelKey
+import com.convx.music.constants.StreamLyricsZoomKey
 import com.convx.music.constants.TranslateLanguageKey
 import com.convx.music.constants.TranslateModeKey
 import com.convx.music.core.ActiveAudioOutput
@@ -120,6 +128,7 @@ import com.convx.music.ui.component.LocalBottomSheetPageState
 import com.convx.music.ui.component.LocalMenuState
 import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
 import com.convx.music.ui.ios.compat.Icon
+import com.convx.music.ui.ios.compat.LocalTextStyle
 import com.convx.music.ui.ios.compat.Text
 import com.convx.music.ui.menu.PlayerMenu
 import com.convx.music.ui.utils.ShowMediaInfo
@@ -129,6 +138,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val StreamPlayerFontFamily = FontFamily(
+    Font(R.font.sf_pro_text_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_text_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_text_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_text_bold, FontWeight.Bold),
+)
 
 private enum class StreamPlayerOverlay {
     NONE,
@@ -258,6 +275,12 @@ fun StreamPlayer(
         navController.navigate("artist/$artistId")
     }
 
+    val sleepTimer = playerConnection.service.sleepTimer
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+
+    CompositionLocalProvider(
+        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = StreamPlayerFontFamily),
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -304,18 +327,17 @@ fun StreamPlayer(
                         .padding(horizontal = 8.dp),
                 ) {
                     Text(
-                        text = playingFromHeader.uppercase(),
-                        color = Color.White.copy(alpha = 0.68f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.1.sp,
+                        text = playingFromHeader,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal,
                         maxLines = 1,
                     )
                     Text(
                         text = playingFromLabel,
                         color = Color.White,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -453,7 +475,7 @@ fun StreamPlayer(
                         painter = painterResource(R.drawable.ic_widget_skip_previous),
                         contentDescription = stringResource(R.string.previous),
                         tint = Color.White.copy(alpha = if (canSkipPrevious) 1f else 0.45f),
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
 
@@ -478,34 +500,32 @@ fun StreamPlayer(
                         painter = painterResource(R.drawable.ic_widget_skip_next),
                         contentDescription = stringResource(R.string.next),
                         tint = Color.White.copy(alpha = if (canSkipNext) 1f else 0.45f),
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
 
-                val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
+                val sleepTimerActive = sleepTimer.isActive
                 StreamToggleDotButton(
-                    active = repeatActive,
+                    active = sleepTimerActive,
                     accentColor = accentColor,
-                    contentDescription = stringResource(R.string.repeat),
+                    contentDescription = stringResource(R.string.sleep_timer),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        playerConnection.player.toggleRepeatMode()
+                        showSleepTimerSheet = true
                     },
                 ) {
                     Icon(
-                        painter = painterResource(
-                            if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
-                        ),
-                        contentDescription = stringResource(R.string.repeat),
-                        tint = if (repeatActive) accentColor else Color.White.copy(alpha = 0.78f),
-                        modifier = Modifier.size(22.dp),
+                        painter = painterResource(R.drawable.timer),
+                        contentDescription = stringResource(R.string.sleep_timer),
+                        tint = if (sleepTimerActive) accentColor else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // Bottom utility bar: Live Audio Output on left; Share & Queue on right
+            // Bottom utility bar: Live Audio Output on left; Share & Queue pinned flush right
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -516,31 +536,29 @@ fun StreamPlayer(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .clip(ContinuousRoundedRectangle(999.dp))
                         .clickable { showAudioDevices = true }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                 ) {
                     Icon(
                         painter = painterResource(audioOutputIconRes(audioOutput?.type)),
                         contentDescription = stringResource(R.string.stream_player_audio_output),
-                        tint = if (outputName != null) accentColor else Color.White.copy(alpha = 0.80f),
+                        tint = if (outputName != null) accentColor else Color.White.copy(alpha = 0.78f),
                         modifier = Modifier.size(18.dp),
                     )
-                    if (outputName != null) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = outputName,
-                            color = accentColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = outputName ?: stringResource(R.string.stream_player_audio_output),
+                        color = if (outputName != null) accentColor else Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
 
                 StreamPressIconButton(
                     size = 40.dp,
@@ -682,6 +700,15 @@ fun StreamPlayer(
         if (showAudioDevices) {
             AudioDeviceMenu(onDismiss = { showAudioDevices = false })
         }
+
+        if (showSleepTimerSheet) {
+            StreamSleepTimerSheet(
+                sleepTimer = sleepTimer,
+                accentColor = accentColor,
+                onDismiss = { showSleepTimerSheet = false },
+            )
+        }
+    }
     }
 }
 
@@ -1086,7 +1113,7 @@ private fun StreamPlayPauseCircleButton(
             painter = painterResource(if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play),
             contentDescription = stringResource(R.string.play_pause),
             tint = Color(StreamPlayerModel.BASE_DARK_ARGB),
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(34.dp),
         )
     }
 }
@@ -1359,12 +1386,38 @@ private fun StreamFullLyricsOverlay(
     }
 
     var activeIndex by remember(parsed) { mutableIntStateOf(if (parsed.isSynced) 0 else -1) }
-    var userScrolledAtMs by remember { mutableLongStateOf(0L) }
+    var isAutoScrollPaused by remember { mutableStateOf(false) }
+    var lastManualDragAtMs by remember { mutableLongStateOf(0L) }
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
-            userScrolledAtMs = System.currentTimeMillis()
+    val (savedLyricsZoom, setSavedLyricsZoom) = rememberPreference(StreamLyricsZoomKey, 1f)
+    var liveZoom by remember(savedLyricsZoom) { mutableFloatStateOf(savedLyricsZoom.coerceIn(0.70f, 1.70f)) }
+    var isPinching by remember { mutableStateOf(false) }
+    var showZoomBadge by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPinching) {
+        if (isPinching) {
+            showZoomBadge = true
+        } else if (showZoomBadge) {
+            setSavedLyricsZoom(liveZoom.coerceIn(0.70f, 1.70f))
+            delay(900L)
+            showZoomBadge = false
         }
+    }
+
+    // Only real user finger drags pause auto-scroll — never programmatic animateScrollToItem().
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) {
+            isAutoScrollPaused = true
+            lastManualDragAtMs = System.currentTimeMillis()
+        }
+    }
+
+    // Automatically resume auto-scrolling 3.5s after the user finishes dragging.
+    LaunchedEffect(lastManualDragAtMs, isUserDragging) {
+        if (!isAutoScrollPaused || isUserDragging) return@LaunchedEffect
+        delay(3_500L)
+        isAutoScrollPaused = false
     }
 
     // Track active synced lyric line at 100ms while playing; only updates state when line index changes.
@@ -1388,9 +1441,8 @@ private fun StreamFullLyricsOverlay(
     }
 
     // Smoothly keep the active line comfortably in the upper-middle of the viewport.
-    LaunchedEffect(activeIndex) {
-        if (activeIndex < 0 || !parsed.isSynced) return@LaunchedEffect
-        if (System.currentTimeMillis() - userScrolledAtMs < 4_000L) return@LaunchedEffect
+    LaunchedEffect(activeIndex, isAutoScrollPaused, parsed) {
+        if (activeIndex < 0 || !parsed.isSynced || isAutoScrollPaused) return@LaunchedEffect
         val viewportHeight = listState.layoutInfo.viewportSize.height
         val targetOffset = -(viewportHeight * 0.28f).toInt()
         listState.animateScrollToItem(index = activeIndex, scrollOffset = targetOffset)
@@ -1460,7 +1512,36 @@ private fun StreamFullLyricsOverlay(
             }
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        var pinchActive = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (pressedCount >= 2) {
+                                val zoomChange = event.calculateZoom()
+                                if (zoomChange != 1f) {
+                                    if (!pinchActive) {
+                                        pinchActive = true
+                                        isPinching = true
+                                    }
+                                    liveZoom = (liveZoom * zoomChange).coerceIn(0.70f, 1.70f)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } else if (pressedCount == 0) {
+                                if (pinchActive) {
+                                    isPinching = false
+                                }
+                                break
+                            }
+                        }
+                    }
+                },
+        ) {
             when {
                 parsed.isEmpty -> {
                     Box(
@@ -1484,7 +1565,7 @@ private fun StreamFullLyricsOverlay(
                             top = 48.dp,
                             bottom = 140.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy((18f * liveZoom).dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(
@@ -1499,9 +1580,10 @@ private fun StreamFullLyricsOverlay(
                                 translatedText = translated,
                                 isActive = isActiveLine,
                                 isPassed = isPassed,
+                                zoomScale = liveZoom,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    userScrolledAtMs = 0L
+                                    isAutoScrollPaused = false
                                     activeIndex = index
                                     playerConnection?.player?.seekTo(entry.time)
                                 },
@@ -1517,7 +1599,7 @@ private fun StreamFullLyricsOverlay(
                             top = 24.dp,
                             bottom = 100.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy((14f * liveZoom).dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(
@@ -1528,11 +1610,12 @@ private fun StreamFullLyricsOverlay(
                             Text(
                                 text = line,
                                 color = Color.White.copy(alpha = 0.92f),
-                                fontSize = 21.sp,
+                                fontSize = (21f * liveZoom).sp,
                                 fontWeight = FontWeight.SemiBold,
-                                lineHeight = 29.sp,
+                                lineHeight = (29f * liveZoom).sp,
                                 textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
                                 style = TextStyle(
+                                    fontFamily = StreamPlayerFontFamily,
                                     textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
@@ -1561,6 +1644,58 @@ private fun StreamFullLyricsOverlay(
                         Brush.verticalGradient(listOf(Color.Transparent, backgroundColor)),
                     ),
             )
+
+            // Floating zoom percentage indicator — visible only while pinching.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showZoomBadge,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "${(liveZoom * 100).roundToInt()}%",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            // Quick pill to snap back to the current lyric line after a manual scroll.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = parsed.isSynced && isAutoScrollPaused,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isAutoScrollPaused = false
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.stream_player_resume_sync),
+                        color = Color.Black,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
 
         // Bottom-left Translate pill above the scrubber (synced lyrics only)
@@ -1717,6 +1852,7 @@ private fun StreamSyncedLyricLine(
     translatedText: String?,
     isActive: Boolean,
     isPassed: Boolean,
+    zoomScale: Float = 1f,
     onClick: () -> Unit,
 ) {
     val isRtl = remember(text) { StreamPlayerModel.isRtlText(text) }
@@ -1754,11 +1890,12 @@ private fun StreamSyncedLyricLine(
         Text(
             text = text,
             color = Color.White,
-            fontSize = 23.sp,
+            fontSize = (23f * zoomScale).sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = 31.sp,
+            lineHeight = (31f * zoomScale).sp,
             textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
             style = TextStyle(
+                fontFamily = StreamPlayerFontFamily,
                 textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
             ),
             modifier = Modifier.fillMaxWidth(),
@@ -1769,11 +1906,12 @@ private fun StreamSyncedLyricLine(
             Text(
                 text = translatedText,
                 color = Color.White.copy(alpha = 0.78f),
-                fontSize = 15.sp,
+                fontSize = (15f * zoomScale).sp,
                 fontWeight = FontWeight.Medium,
-                lineHeight = 21.sp,
+                lineHeight = (21f * zoomScale).sp,
                 textAlign = if (transRtl) TextAlign.Right else TextAlign.Left,
                 style = TextStyle(
+                    fontFamily = StreamPlayerFontFamily,
                     textDirection = if (transRtl) TextDirection.Rtl else TextDirection.Ltr,
                 ),
                 modifier = Modifier.fillMaxWidth(),

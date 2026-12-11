@@ -64,6 +64,7 @@ enum class AppFont(val value: String) {
 
 val DensityScaleKey = floatPreferencesKey("density_scale_factor")
 val CustomDensityScaleKey = floatPreferencesKey("custom_density_scale_value")
+val StreamLyricsZoomKey = floatPreferencesKey("stream_lyrics_zoom")
 
 enum class DensityScale(val value: Float, val label: String) {
     NATIVE(1.0f, "Native (100%)"),

@@ -733,6 +733,7 @@
     <string name="widget_quick_play_recent_title">Recently played</string>
     <string name="widget_quick_play_recent_empty">No recently played tracks yet</string>
     <string name="stream_player_playing_from">Playing from</string>
+    <string name="stream_player_resume_sync">Resume auto-scroll</string>
     <string name="stream_player_lyrics_expand">Expand</string>
     <string name="stream_player_audio_output">Audio output</string>
     <string name="stream_player_close">Close</string>
