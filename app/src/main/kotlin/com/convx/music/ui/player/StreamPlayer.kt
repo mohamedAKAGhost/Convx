@@ -1391,9 +1391,16 @@ private fun StreamFullLyricsOverlay(
     val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
 
     val (savedLyricsZoom, setSavedLyricsZoom) = rememberPreference(StreamLyricsZoomKey, 1f)
-    var liveZoom by remember(savedLyricsZoom) { mutableFloatStateOf(savedLyricsZoom.coerceIn(0.70f, 1.70f)) }
+    var liveZoom by remember { mutableFloatStateOf(savedLyricsZoom.coerceIn(0.70f, 1.70f)) }
     var isPinching by remember { mutableStateOf(false) }
     var showZoomBadge by remember { mutableStateOf(false) }
+
+    // Sync initial DataStore value without replacing liveZoom's MutableFloatState instance.
+    LaunchedEffect(savedLyricsZoom) {
+        if (!isPinching) {
+            liveZoom = savedLyricsZoom.coerceIn(0.70f, 1.70f)
+        }
+    }
 
     LaunchedEffect(isPinching) {
         if (isPinching) {
@@ -1532,11 +1539,14 @@ private fun StreamFullLyricsOverlay(
                                     liveZoom = (liveZoom * zoomChange).coerceIn(0.70f, 1.70f)
                                     event.changes.forEach { it.consume() }
                                 }
-                            } else if (pressedCount == 0) {
+                            } else {
                                 if (pinchActive) {
+                                    pinchActive = false
                                     isPinching = false
                                 }
-                                break
+                                if (pressedCount == 0) {
+                                    break
+                                }
                             }
                         }
                     }

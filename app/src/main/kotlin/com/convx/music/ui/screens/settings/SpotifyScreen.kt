@@ -74,6 +74,15 @@ fun SpotifyScreen(
 
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var showPlaylistsSheet by remember { mutableStateOf(false) }
+    var showListenBrainzTokenEditor by remember { mutableStateOf(false) }
+    val (listenBrainzEnabled, onListenBrainzEnabledChange) = com.convx.music.utils.rememberPreference(
+        com.convx.music.constants.ListenBrainzEnabledKey,
+        false,
+    )
+    val (listenBrainzToken, onListenBrainzTokenChange) = com.convx.music.utils.rememberPreference(
+        com.convx.music.constants.ListenBrainzTokenKey,
+        "",
+    )
     val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
 
     val refreshEnabled = state.isAuthenticated && !state.isLoading
@@ -231,6 +240,39 @@ fun SpotifyScreen(
             )
         )
 
+        Spacer(modifier = Modifier.height(20.dp))
+
+        IosSettingsGroup(
+            title = stringResource(R.string.listenbrainz_scrobbling),
+            items = listOf(
+                IosSettingsItem(
+                    icon = painterResource(R.drawable.stats),
+                    title = { Text(stringResource(R.string.listenbrainz_scrobbling)) },
+                    description = { Text(stringResource(R.string.listenbrainz_scrobbling_desc)) },
+                    trailingContent = {
+                        com.convx.music.ui.ios.compat.Switch(
+                            checked = listenBrainzEnabled,
+                            onCheckedChange = onListenBrainzEnabledChange,
+                        )
+                    },
+                    onClick = { onListenBrainzEnabledChange(!listenBrainzEnabled) },
+                ),
+                IosSettingsItem(
+                    icon = painterResource(R.drawable.key),
+                    title = {
+                        Text(
+                            if (listenBrainzToken.isBlank()) {
+                                stringResource(R.string.set_listenbrainz_token)
+                            } else {
+                                stringResource(R.string.listenbrainz_token_set)
+                            }
+                        )
+                    },
+                    onClick = { showListenBrainzTokenEditor = true },
+                ),
+            ),
+        )
+
         Row(
             modifier = Modifier.padding(top = 24.dp),
             verticalAlignment = Alignment.Top
@@ -245,6 +287,23 @@ fun SpotifyScreen(
 
         Spacer(modifier = Modifier.height(36.dp))
     
+    }
+
+    if (showListenBrainzTokenEditor) {
+        com.convx.music.ui.component.TextFieldDialog(
+            title = { Text(stringResource(R.string.set_listenbrainz_token)) },
+            initialTextFieldValue = androidx.compose.ui.text.input.TextFieldValue(listenBrainzToken),
+            onDone = { token ->
+                onListenBrainzTokenChange(token.trim())
+                showListenBrainzTokenEditor = false
+            },
+            onDismiss = { showListenBrainzTokenEditor = false },
+            extraContent = {
+                com.convx.music.ui.component.InfoLabel(
+                    text = stringResource(R.string.listenbrainz_scrobbling_description),
+                )
+            },
+        )
     }
 
     if (showSpotifyLogin) {

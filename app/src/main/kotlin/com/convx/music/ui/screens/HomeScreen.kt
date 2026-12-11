@@ -634,7 +634,7 @@ fun HomeScreen(
                         val dir = LocalLayoutDirection.current
                         PaddingValues(
                             start = ins.calculateStartPadding(dir),
-                            top = if (showRail) maxOf(ins.calculateTopPadding(), 96.dp) else 0.dp,
+                            top = 0.dp,
                             end = ins.calculateRightPadding(dir),
                             bottom = ins.calculateBottomPadding(),
                         )
@@ -653,7 +653,7 @@ fun HomeScreen(
                             selectedChip = shownChip,
                             onSelected = viewModel::toggleChip,
                             scrollState = filterScrollState,
-                            showAvatar = !showRail,
+                            showAvatar = true,
                             modifier = Modifier.animateItem(),
                         )
                     }

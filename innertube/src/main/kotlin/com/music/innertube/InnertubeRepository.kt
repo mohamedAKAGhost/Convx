@@ -119,6 +119,8 @@ value class SearchFilter(val value: String) {
         val FILTER_ARTIST = SearchFilter("EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D")
         val FILTER_FEATURED_PLAYLIST = SearchFilter("EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D")
         val FILTER_COMMUNITY_PLAYLIST = SearchFilter("EgeKAQQoAEABagoQAxAEEAoQCRAF")
+        val FILTER_PODCAST = SearchFilter("EgWKAQJYAWoKEAkQChAFEAMQBA%3D%3D")
+        val FILTER_EPISODE = SearchFilter("EgWKAQJIAWoKEAkQChAFEAMQBA%3D%3D")
     }
 }
 

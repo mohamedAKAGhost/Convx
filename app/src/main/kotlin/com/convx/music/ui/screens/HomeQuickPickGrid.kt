@@ -55,7 +55,8 @@ fun HomeQuickPickGrid(
     val visibleItems = items.take(MAX_QUICK_PICK_ITEMS)
     if (visibleItems.isEmpty()) return
 
-    val rows = visibleItems.chunked(2)
+    val columns = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
+    val rows = visibleItems.chunked(columns)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -75,7 +76,7 @@ fun HomeQuickPickGrid(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (rowItems.size == 1) {
+                repeat(columns - rowItems.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }

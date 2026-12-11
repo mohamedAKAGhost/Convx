@@ -63,7 +63,9 @@ import com.composables.sfsymbols.SfSymbols
 import com.music.innertube.SearchFilter.Companion.FILTER_ALBUM
 import com.music.innertube.SearchFilter.Companion.FILTER_ARTIST
 import com.music.innertube.SearchFilter.Companion.FILTER_COMMUNITY_PLAYLIST
+import com.music.innertube.SearchFilter.Companion.FILTER_EPISODE
 import com.music.innertube.SearchFilter.Companion.FILTER_FEATURED_PLAYLIST
+import com.music.innertube.SearchFilter.Companion.FILTER_PODCAST
 import com.music.innertube.SearchFilter.Companion.FILTER_SONG
 import com.music.innertube.SearchFilter.Companion.FILTER_VIDEO
 import com.music.innertube.models.AlbumItem
@@ -358,6 +360,8 @@ fun OnlineSearchResult(
                         pills = listOf(
                             null to stringResource(R.string.filter_all),
                             FILTER_SONG to stringResource(R.string.filter_songs),
+                            FILTER_PODCAST to stringResource(R.string.filter_podcasts),
+                            FILTER_EPISODE to "Episodes",
                             FILTER_VIDEO to stringResource(R.string.filter_videos),
                             FILTER_ALBUM to stringResource(R.string.filter_albums),
                             FILTER_ARTIST to stringResource(R.string.filter_artists),

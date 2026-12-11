@@ -483,10 +483,8 @@ internal fun AppRootContent(
             // A spring overshoots past its target; an inset below zero would be negative padding.
             val sideBarContentInsetRaw by animateDpAsState(
                 targetValue = when {
-                    topNavigation && !topNavMenuOpen -> 0.dp
                     isSettingsRoute -> 0.dp
-                    sideBarCollapsed && !topNavigation -> SideBarCollapsedWidth + SideBarMargin * 2
-                    else -> SideBarContentInset
+                    else -> com.convx.music.ui.component.StreamTabletSidebarWidth
                 },
                 animationSpec = spring(0.9f, 400f),
                 label = "sideBarContentInset",
@@ -540,11 +538,10 @@ internal fun AppRootContent(
                     !playerBottomSheetState.isCollapsed
 
             val (dataSaverEnabled) = rememberPreference(DataSaverEnabledKey, defaultValue = false)
-            val usesInlineHeader = !showRail && (
+            val usesInlineHeader =
                 (effectiveRoute == Screens.Home.route && !localOnlyMode) ||
                     effectiveRoute == Screens.Search.route ||
                     effectiveRoute == Screens.Library.route
-                )
             // Reserve a separate row only when the collapsed mini player sits above the dismissed anchor.
             val reservesStandaloneMini = playerBottomSheetState.collapsedBound > playerBottomSheetState.dismissedBound &&
                 !playerBottomSheetState.isDismissed
@@ -997,147 +994,17 @@ internal fun AppRootContent(
                         // Keep full-screen tools clear of the rail overlay.
 
                         if (showRail && !isSettingsRoute && currentRoute != "ambient_mode") {
-                            // Each screen owns its back button; a global one would duplicate it.
-                            // Sidebar sections include phone top-bar items and playlists with bookmarkedAt set.
-                            val sidebarSections = rememberSideBarSections(
-                                database, showHistoryButton, showStatsButton,
-                                listenTogetherInTopBar, navController, onLibraryFilterChange,
+                            com.convx.music.ui.component.StreamTabletSidebar(
+                                currentRoute = effectiveRoute,
+                                pureBlack = pureBlack,
+                                onSelectTab = { screen ->
+                                    val isCurrent = effectiveRoute == screen.route
+                                    onRailItemClick(screen, isCurrent)
+                                },
+                                onCreateClick = { showCreatePlaylistDialog = true },
+                                onExpandPlayer = { playerBottomSheetState.expandSoft() },
+                                modifier = Modifier.align(Alignment.CenterStart),
                             )
-
-                            val railItems = listOf(Screens.Search, Screens.Home) +
-                                navigationItems.filter { it == Screens.Songs } +
-                                listOf(Screens.Explore) +
-                                navigationItems.filter { it == Screens.Radio } +
-                                listOf(Screens.Library)
-                            val visibleRailItems = railItems.filter { it in floatingNavigationItems }
-                            val onRailClick: (Screens, Boolean) -> Unit = { screen, selected ->
-                                if (screen == Screens.Library) {
-                                    onLibraryFilterChange(com.convx.music.constants.LibraryFilter.LIBRARY)
-                                }
-                                onRailItemClick(screen, selected)
-                            }
-
-                            // Side panel and top pill are one shared element: tab labels and the glass
-                            // container glide between the two layouts instead of cross-fading.
-                                AnimatedContent(
-                                    targetState = topNavigation && !topNavMenuOpen,
-                                    modifier = Modifier.fillMaxSize(),
-                                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-                                    label = "navMorph",
-                                ) { asPill ->
-                                    CompositionLocalProvider(
-                                        com.convx.music.ui.utils.LocalNavAnimatedVisibilityScope provides this,
-                                    ) {
-                                    val morph = NavMorph(this@SharedTransitionLayout, this)
-                                    Box(Modifier.fillMaxSize()) {
-                                        if (asPill) {
-                                            AppTabViewTopPill(
-                                                navigationItems = visibleRailItems,
-                                                currentRoute = effectiveRoute,
-                                                onItemClick = onRailClick,
-                                                onOpenSidebar = { topNavMenuOpen = true },
-                                                pureBlack = pureBlack,
-                                                morph = morph,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopCenter)
-                                                    .windowInsetsPadding(windowsInsets.only(WindowInsetsSides.Top))
-                                                    .padding(top = 6.dp),
-                                            )
-                                        } else {
-                                            AppFloatingSideBar(
-                                                navigationItems = visibleRailItems,
-                                                currentRoute = effectiveRoute,
-                                                onItemClick = onRailClick,
-                                                sections = sidebarSections,
-                                                pureBlack = pureBlack,
-                                                collapsed = sideBarCollapsed && !topNavigation,
-                                                onToggleCollapsed = {
-                                                    if (topNavigation) topNavMenuOpen = false
-                                                    else onSideBarCollapsedChange(!sideBarCollapsed)
-                                                },
-                                                onEditClick = { navController.navigate("settings/appearance") },
-                                                puckColorIsDefault = glassConfigState.puckColorIsDefault,
-                                                footer = { footerCollapsed ->
-                                                    SideBarAccountRow(
-                                                        accountImageUrl = accountImageUrl,
-                                                        accountName = sidebarAccountName,
-                                                        collapsed = footerCollapsed,
-                                                        onClick = onAccountClick,
-                                                    )
-                                                },
-                                                morph = morph,
-                                                modifier = Modifier
-                                                    .align(Alignment.CenterStart)
-                                                    .windowInsetsPadding(
-                                                        windowsInsets.only(WindowInsetsSides.Vertical)
-                                                    )
-                                                    .padding(start = SideBarMargin, top = 12.dp, bottom = 12.dp),
-                                            )
-                                        }
-                                    }
-                                    }
-                                }
-
-                            // In rail mode, dock the mini player at the right edge.
-                            // Show the search field there while the user is searching.
-                            if (playerMediaMetadata != null || inSearchScreen) {
-                                // Center in the remaining content area after the sidebar inset.
-                                BoxWithConstraints(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .padding(start = sideBarContentInset),
-                                ) {
-                                    val pillWidth = maxWidth * FloatingMiniPlayerWidthFraction
-                                    AnimatedContent(
-                                        targetState = inSearchScreen,
-                                        transitionSpec = {
-                                            if (targetState) {
-                                                (slideInVertically(
-                                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-                                                ) { it / 2 } + fadeIn()) togetherWith
-                                                    (slideOutVertically(
-                                                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-                                                    ) { it } + fadeOut())
-                                            } else {
-                                                (slideInVertically(
-                                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-                                                ) { it } + fadeIn()) togetherWith
-                                                    (slideOutVertically(
-                                                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-                                                    ) { it / 2 } + fadeOut())
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .windowInsetsPadding(
-                                                windowsInsets.only(WindowInsetsSides.Bottom)
-                                            )
-                                            .padding(bottom = 12.dp),
-                                        label = "tabViewSearchPill",
-                                    ) { searching ->
-                                        if (searching) {
-                                            NavBarSearchInputBar(
-                                                state = navSearchState,
-                                                pureBlack = pureBlack,
-                                                modifier = Modifier.width(pillWidth),
-                                            )
-                                        } else if (playerMediaMetadata != null) {
-                                            AppFloatingNowPlayingPill(
-                                                onClick = { playerBottomSheetState.expandSoft() },
-                                                onLyricsClick = {
-                                                    playerBottomSheetState.expandSoft()
-                                                    playerConnection?.requestShowLyrics?.value = true
-                                                },
-                                                onQueueClick = {
-                                                    playerBottomSheetState.expandSoft()
-                                                    playerConnection?.requestShowQueue?.value = true
-                                                },
-                                                pureBlack = pureBlack,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                     }
