@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -147,8 +150,8 @@ fun AppleSearchBrowse(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding(),
             ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 header()
@@ -168,7 +171,8 @@ fun AppleSearchBrowse(
 }
 
 /**
- * Search category tile with a tinted grayscale image and a bottom-left white title.
+ * Search category tile with a vibrant colored background, top-left bold title,
+ * and tilted cover artwork anchored in the bottom-right corner.
  */
 @Composable
 internal fun CategoryTile(
@@ -178,14 +182,27 @@ internal fun CategoryTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val ground = color.copy(alpha = 1f)
-    val shape = ContinuousRoundedRectangle(15.dp)
+    val ground = remember(color) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(
+            android.graphics.Color.rgb(
+                (color.red * 255).toInt(),
+                (color.green * 255).toInt(),
+                (color.blue * 255).toInt(),
+            ),
+            hsv,
+        )
+        // Ensure rich contrast behind white title text.
+        hsv[1] = hsv[1].coerceAtLeast(0.55f)
+        hsv[2] = hsv[2].coerceIn(0.45f, 0.78f)
+        Color(android.graphics.Color.HSVToColor(hsv))
+    }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
     Box(
         modifier = modifier
-            .aspectRatio(181f / 105f)
+            .aspectRatio(1.82f)
             .clip(shape)
             .background(ground)
-            .border(0.25.dp, Color.Black.copy(alpha = 0.1f), shape)
             .iosRowPress(onClick = onClick),
     ) {
         if (art != null) {
@@ -193,37 +210,27 @@ internal fun CategoryTile(
                 model = art,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.72f)
+                    .align(Alignment.BottomEnd)
+                    .size(66.dp)
+                    .offset(x = 12.dp, y = 6.dp)
                     .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                        blendMode = BlendMode.Multiply
+                        rotationZ = 25f
+                        shadowElevation = 10f
+                        this.shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+                        clip = true
                     },
             )
-            // Lifts the duotone's highlights back toward the tile colour.
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(ground.copy(alpha = 0.25f), blendMode = BlendMode.Screen)
-            }
         }
-        // Keeps the name legible where the photo runs dark behind it.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f))),
-        )
         Text(
             text = title,
-            style = SfStyle(15.sp, 20.sp, FontWeight.SemiBold, (-0.23).sp),
+            style = SfStyle(16.sp, 20.sp, FontWeight.Bold, (-0.2).sp),
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                .align(Alignment.TopStart)
+                .padding(start = 12.dp, top = 12.dp, end = 64.dp),
         )
     }
 }

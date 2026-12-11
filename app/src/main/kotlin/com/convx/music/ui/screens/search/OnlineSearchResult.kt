@@ -322,7 +322,31 @@ fun OnlineSearchResult(
                 .fillMaxSize()
                 .windowInsetsPadding(appTopBarWindowInsets())
         ) {
-            // Search input is owned by the persistent floating nav bar.
+            ActiveSearchBar(
+                query = navSearch.query.takeIf { it.text.isNotEmpty() } ?: TextFieldValue(decodedQuery),
+                onQueryChange = navSearch.onQueryChange,
+                onSubmit = { q ->
+                    if (q.isNotBlank()) {
+                        navSearch.onSubmit(q)
+                    }
+                },
+                onBack = {
+                    if (navSearch.keyboardActive) {
+                        navSearch.onCloseKeyboard()
+                    } else {
+                        navController.navigateUp()
+                    }
+                },
+                onClear = {
+                    navSearch.onQueryChange(androidx.compose.ui.text.input.TextFieldValue(""))
+                    navSearch.onTapBar()
+                },
+                placeholder = stringResource(R.string.search_what_to_listen),
+                focusRequester = navSearch.focusRequester,
+                autoFocus = navSearch.keyboardActive,
+                onBarTap = if (!navSearch.keyboardActive) navSearch.onTapBar else null,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
 
             Box(modifier = Modifier.weight(1f)) {
                 Column(

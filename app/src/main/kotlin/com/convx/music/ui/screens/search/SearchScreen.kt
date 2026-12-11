@@ -144,6 +144,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,10 +207,10 @@ fun SearchScreen(
 
     // Keep the browse page and results page on the same system background.
     val colors = com.convx.music.ui.ios.foundation.IosTheme.colors
+    val openProfileDrawer = com.convx.music.LocalOpenProfileDrawer.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val tabletLayout = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-    // The phone reference reserves 62 points above its title; retain larger cutouts.
-    val titleTop = if (tabletLayout) statusTop + 10.dp else maxOf(statusTop, 62.dp)
+    val titleTop = statusTop + 12.dp
     val bottomPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val sideInset = LocalPlayerAwareWindowInsets.current
         .asPaddingValues()
@@ -220,8 +229,25 @@ fun SearchScreen(
                 AppleSearchBrowse(
                     navController = navController,
                     contentPadding = PaddingValues(start = sideInset, top = titleTop, bottom = bottomPadding + 16.dp),
-                    header = { AppleSearchHeader(accountImageUrl, accountName, onAccountClick,
-                        horizontalInset = 0.dp, bottomInset = 2.dp) },
+                    header = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+                        ) {
+                            AppleSearchHeader(
+                                accountImageUrl = accountImageUrl,
+                                accountName = accountName,
+                                onAccountClick = openProfileDrawer,
+                                horizontalInset = 0.dp,
+                                bottomInset = 0.dp,
+                            )
+                            SearchBrowseBar(
+                                placeholder = stringResource(R.string.search_what_to_listen),
+                                onClick = navSearch.onTapBar,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                    },
                 )
             }
             TopFadeBlur(
@@ -231,18 +257,47 @@ fun SearchScreen(
                 heightOverride = titleTop + 16.dp,
             )
         } else {
+            val exitActiveSearch: () -> Unit = {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                navSearch.onQueryChange(TextFieldValue(""))
+                navSearch.onCloseKeyboard()
+            }
+            if (!localOnly) {
+                BackHandler(onBack = exitActiveSearch)
+            }
             val pageColor = colors.systemBackground
             val searchBackdrop = com.convx.music.ui.component.backdrop.backdrops.rememberLayerBackdrop(
                 onDraw = remember(pageColor) { { drawRect(pageColor); drawContent() } },
             )
-            val focusedTop = if (tabletLayout) statusTop + 10.dp else maxOf(statusTop, 58.dp)
+            val focusedTop = if (tabletLayout) statusTop + 10.dp else statusTop + 8.dp
             Column(Modifier.fillMaxSize().padding(top = focusedTop)) {
+                ActiveSearchBar(
+                    query = navSearch.query,
+                    onQueryChange = navSearch.onQueryChange,
+                    onSubmit = { q ->
+                        if (q.isNotBlank()) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            navSearch.onCloseKeyboard()
+                            onSearchFromSuggestion(q)
+                        }
+                    },
+                    onBack = exitActiveSearch,
+                    onClear = {
+                        navSearch.onQueryChange(TextFieldValue(""))
+                    },
+                    placeholder = stringResource(R.string.search_what_to_listen),
+                    focusRequester = navSearch.focusRequester,
+                    autoFocus = navSearch.keyboardActive,
+                    modifier = Modifier.padding(start = sideInset + 16.dp, end = 16.dp, bottom = 10.dp),
+                )
                 if (navSearch.canToggleSource) {
                     SourceSwitch(
                         source = navSearch.searchSource,
                         onSelect = { if (it != navSearch.searchSource) navSearch.onToggleSource() },
                         backdrop = searchBackdrop,
-                        modifier = Modifier.padding(start = sideInset + 16.dp, end = 16.dp),
+                        modifier = Modifier.padding(start = sideInset + 16.dp, end = 16.dp, bottom = 8.dp),
                     )
                 }
                 Box(Modifier.weight(1f)
@@ -454,7 +509,7 @@ fun DynamicSearchPlaceholder(searchSource: SearchSource, style: TextStyle) {
 }
 
 
-/** Search toolbar with a title and a 44dp profile button. */
+/** Search toolbar with a leading profile avatar and bold Search title. */
 @Composable
 private fun AppleSearchHeader(
     accountImageUrl: String?,
@@ -465,25 +520,28 @@ private fun AppleSearchHeader(
 ) {
     val profileDescription = stringResource(R.string.account)
     Row(
-        modifier = Modifier.padding(start = horizontalInset, end = horizontalInset, bottom = bottomInset)
+        modifier = Modifier
+            .padding(start = horizontalInset, end = horizontalInset, bottom = bottomInset)
             .fillMaxWidth(),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.Top,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.search),
-            style = com.convx.music.ui.screens.library.apple.SfStyle(34.sp, 41.sp, FontWeight.Bold, 0.4.sp),
-            color = com.convx.music.ui.ios.foundation.IosTheme.colors.label,
-            maxLines = 1,
-            modifier = Modifier.weight(1f).height(41.dp),
-        )
         Box(
-            Modifier.size(44.dp).clip(CircleShape)
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
                 .iosRowPress(onClick = onAccountClick)
                 .semantics { contentDescription = profileDescription },
         ) {
-            com.convx.music.ui.component.AccountAvatar(accountImageUrl, accountName)
+            com.convx.music.ui.component.AccountAvatar(accountImageUrl, accountName, size = 34.dp)
         }
+        Text(
+            text = stringResource(R.string.search),
+            style = com.convx.music.ui.screens.library.apple.SfStyle(24.sp, 28.sp, FontWeight.Bold, (-0.2).sp),
+            color = com.convx.music.ui.ios.foundation.IosTheme.colors.label,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -545,3 +603,147 @@ private fun SourceSwitch(
         }
     }
 }
+
+@Composable
+private fun SearchBrowseBar(
+    placeholder: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.search),
+            contentDescription = stringResource(R.string.search),
+            tint = Color(0xFF121212),
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = placeholder,
+            color = Color(0xFF282828),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun ActiveSearchBar(
+    query: TextFieldValue,
+    onQueryChange: (TextFieldValue) -> Unit,
+    onSubmit: (String) -> Unit,
+    onBack: () -> Unit,
+    onClear: () -> Unit,
+    placeholder: String,
+    focusRequester: FocusRequester,
+    autoFocus: Boolean,
+    modifier: Modifier = Modifier,
+    onBarTap: (() -> Unit)? = null,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val colors = com.convx.music.ui.ios.foundation.IosTheme.colors
+    val containerColor = if (colors.isDark) Color(0xFF282828) else colors.secondarySystemBackground
+    val contentColor = if (colors.isDark) Color.White else colors.label
+    val placeholderColor = if (colors.isDark) Color(0xFFB3B3B3) else colors.secondaryLabel
+
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            runCatching { focusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .then(
+                if (onBarTap != null) {
+                    Modifier.clickable(onClick = onBarTap)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                painter = painterResource(R.drawable.arrow_back),
+                contentDescription = "Back",
+                tint = contentColor,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (onBarTap != null) {
+                Text(
+                    text = query.text.ifEmpty { placeholder },
+                    color = if (query.text.isEmpty()) placeholderColor else contentColor,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = contentColor,
+                        fontSize = 16.sp,
+                    ),
+                    cursorBrush = SolidColor(contentColor),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { onSubmit(query.text) },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    decorationBox = { innerTextField ->
+                        if (query.text.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                color = placeholderColor,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    },
+                )
+            }
+        }
+        if (query.text.isNotEmpty()) {
+            IconButton(onClick = onClear) {
+                Icon(
+                    painter = painterResource(R.drawable.close),
+                    contentDescription = stringResource(R.string.dismiss),
+                    tint = placeholderColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
