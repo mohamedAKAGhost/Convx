@@ -75,19 +75,15 @@ fun FlatBottomNavBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0f to surfaceColor.copy(alpha = 0.94f),
-                    0.25f to surfaceColor,
-                    1f to surfaceColor,
+                    colors = listOf(
+                        surfaceColor.copy(alpha = 0.76f),
+                        surfaceColor.copy(alpha = 0.95f),
+                        surfaceColor,
+                    ),
                 ),
             )
             .navigationBarsPadding(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(Color.White.copy(alpha = 0.08f)),
-        )
 
         Row(
             modifier = Modifier

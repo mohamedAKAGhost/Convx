@@ -541,6 +541,20 @@ fun HomeScreen(
                 )
                 HomeImageBackground(contentLoaded = homePage != null)
                 if (!hasCustomHomeBackground()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFF282038).copy(alpha = 0.72f),
+                                        pageBackground.copy(alpha = 0.45f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
                     HomeChipBackdrop(
                         url = homePage?.background?.takeIf { selectedChip != null && pendingChip == null },
                         fadeTo = pageBackground,

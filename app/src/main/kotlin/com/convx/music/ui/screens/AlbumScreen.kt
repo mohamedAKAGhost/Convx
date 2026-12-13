@@ -378,25 +378,22 @@ fun AlbumScreen(
     // The unattached backdrop avoids a RenderNode cycle in the floating chrome.
     val heroBackdrop = rememberLayerBackdrop()
 
-    // The chrome samples this attached sibling backdrop, not its own draw pass.
-    // Include the page tint so the blurred surface matches the visible page.
+    val baseDark = Color(0xFF121212)
     val listBackdrop = rememberLayerBackdrop(
-        onDraw = remember(tint) {
-            val bg = tint
-            { drawRect(bg); drawContent() }
+        onDraw = remember(baseDark) {
+            { drawRect(baseDark); drawContent() }
         }
     )
     val backdropFreeze = rememberBackdropFreeze()
     val heroZoom = rememberHeroZoom()
 
-    // Blend the artwork tint into the page background below the hero to hide the color seam.
-    val screenBackground = AppTheme.colorScheme.background
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tint)
+            .background(baseDark)
     ) {
-    HeroTintedContent(tint = tint, backdrop = heroBackdrop) {
+    HeroTintedContent(tint = baseDark, backdrop = heroBackdrop, darkChrome = true) {
+    com.convx.music.PublishAmbientBackgroundColor(tint, true)
     // Capture through a plain Box; LazyColumn's recycled item layers do not flatten reliably.
     Box(modifier = Modifier
             .nestedScroll(backdropFreeze.connection)
@@ -410,7 +407,9 @@ fun AlbumScreen(
         state = lazyListState,
         overscrollEffect = heroZoom.listOverscroll(),
         modifier = Modifier.heroPullZoom(heroZoom),
-        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+        contentPadding = LocalPlayerAwareWindowInsets.current
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            .asPaddingValues(),
     ) {
         val albumWithSongs = albumWithSongs
         if (albumWithSongs != null && albumWithSongs.songs.isNotEmpty()) {
@@ -418,21 +417,30 @@ fun AlbumScreen(
                 val title = albumWithSongs.album.title
                 val artistName = albumWithSongs.artists.joinToString { it.name }
                 val albumInfo = buildString {
-                    albumWithSongs.album.year?.let { append(it).append(" \u00b7 ") }
+                    append(stringResource(R.string.albums))
+                    albumWithSongs.album.year?.let { append(" \u2022 ").append(it) }
+                    append(" \u2022 ")
                     append(pluralStringResource(R.plurals.n_song, filteredSongs.size, filteredSongs.size))
                     val duration = filteredSongs.sumOf { it.song.duration }
-                    if (duration > 0) append(" \u00b7 ").append(makeTimeString(duration * 1000L))
+                    if (duration > 0) append(" \u2022 ").append(makeTimeString(duration * 1000L))
                 }
                 com.convx.music.ui.component.CollectionDetailHeader(
                     title = title,
-                    subtitle = title,
+                    subtitle = artistName,
                     artwork = appleAlbum?.sized(1200) ?: instantThumbUrl ?: albumWithSongs.album.thumbnailUrl,
                     metadata = albumInfo,
                     description = description,
                     descriptionRuns = descriptionRuns?.map { LinkSegment(it.text, it.navigationEndpoint?.urlEndpoint?.url) },
-                    foreground = onTint,
+                    foreground = Color.White,
+                    headerTint = tint,
                     playing = isPlaying && filteredSongs.any { it.id == mediaMetadata?.id },
                     enabled = filteredSongs.isNotEmpty(),
+                    isSaved = albumWithSongs.album.bookmarkedAt != null,
+                    onToggleSave = {
+                        database.query {
+                            update(albumWithSongs.album.toggleLike())
+                        }
+                    },
                     onPlay = {
                         if (filteredSongs.any { it.id == mediaMetadata?.id }) playerConnection.togglePlayPause()
                         else {
@@ -453,16 +461,13 @@ fun AlbumScreen(
                                 filteredSongs.map { com.convx.music.playback.DownloadTarget(it.id, it.song.title, it.artists.firstOrNull()?.name, it.song.duration) }, downloadUtil.downloads.value)
                         }
                     },
-                    titleContent = {
-                        Box(Modifier.fillMaxWidth().height(75.dp).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-                            if (!albumArtistState.loading || artistBundledLogo != null || artistSignatureUrl != null) {
-                                com.convx.music.ui.screens.artist.ArtistWordmark(
-                                    logo = albumArtistState.artist?.logo,
-                                    name = artistName,
-                                    signatureUrl = artistSignatureUrl,
-                                    bundledLogo = artistBundledLogo,
-                                )
-                            }
+                    onMoreAction = {
+                        menuState.show {
+                            AlbumMenu(
+                                originalAlbum = Album(albumWithSongs.album, albumWithSongs.artists),
+                                navController = navController,
+                                onDismiss = menuState::dismiss,
+                            )
                         }
                     },
                     artworkOverlay = {
@@ -473,6 +478,7 @@ fun AlbumScreen(
                                 modifier = Modifier.fillMaxSize())
                         }
                     },
+                    modifier = Modifier.padding(top = com.convx.music.ui.component.topBarContentPadding()),
                 )
             }
 

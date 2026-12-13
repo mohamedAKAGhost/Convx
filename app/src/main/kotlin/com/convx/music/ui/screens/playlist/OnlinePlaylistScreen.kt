@@ -333,12 +333,14 @@ fun OnlinePlaylistScreen(
     // this screen had a fade where the others had a merge.
     val hazeState = remember { HazeState() }
 
+    val baseDark = Color(0xFF121212)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(tint),
+            .background(baseDark),
     ) {
-      HeroTintedContent(tint = tint, backdrop = heroBackdrop) {
+      HeroTintedContent(tint = baseDark, backdrop = heroBackdrop, darkChrome = true) {
+        com.convx.music.PublishAmbientBackgroundColor(tint, true)
         // Built INSIDE the provider so liquidGlass captures heroBackdrop, not the
         // root appBackdrop — sampling appBackdrop here is the RenderNode cycle.
         val chromeBackgroundModifier = if (useGlass) {
@@ -355,7 +357,6 @@ fun OnlinePlaylistScreen(
             .layerBackdrop(listBackdrop, frozen = backdropFreeze.frozen)
             .graphicsLayer()
             .hazeSource(hazeState)) {
-                com.convx.music.ui.component.ArtworkMeshBackground(instantPlaylistThumb ?: playlist?.thumbnail, paused = { lazyListState.isScrollInProgress }, appearance = appearance)
         LazyColumn(
             state = lazyListState,
             overscrollEffect = heroZoom.listOverscroll(),
@@ -822,11 +823,48 @@ private fun OnlinePlaylistHeader(
         title = playlist.title,
         subtitle = playlist.author?.name,
         artwork = artwork,
-        metadata = pluralStringResource(R.plurals.n_song, songs.size, songs.size) +
-            if (duration > 0) " \u00b7 " + makeTimeString(duration * 1000L) else "",
-        foreground = appearance.foreground,
+        metadata = stringResource(R.string.filter_playlists) + " \u2022 " +
+            pluralStringResource(R.plurals.n_song, songs.size, songs.size) +
+            if (duration > 0) " \u2022 " + makeTimeString(duration * 1000L) else "",
+        foreground = Color.White,
+        headerTint = pageColor,
         playing = isPlaying && songs.any { it.id == mediaMetadata?.id },
         enabled = songs.isNotEmpty(),
+        isSaved = dbPlaylist?.playlist?.bookmarkedAt != null,
+        onToggleSave = {
+            val currentEntity = dbPlaylist?.playlist
+            if (currentEntity == null) {
+                database.transaction {
+                    val entity = PlaylistEntity(
+                        name = playlist.title,
+                        browseId = playlist.id,
+                        thumbnailUrl = playlist.thumbnail,
+                        isEditable = playlist.isEditable,
+                        remoteSongCount = songs.size.takeIf { it > 0 },
+                        playEndpointParams = playlist.playEndpoint?.params,
+                        shuffleEndpointParams = playlist.shuffleEndpoint?.params,
+                        radioEndpointParams = playlist.radioEndpoint?.params,
+                    ).toggleLike()
+                    insert(entity)
+                    songs.map { it.toMediaMetadata() }
+                        .onEach(::insert)
+                        .mapIndexed { index, song ->
+                            PlaylistSongMap(
+                                songId = song.id,
+                                playlistId = entity.id,
+                                position = index,
+                                setVideoId = song.setVideoId,
+                            )
+                        }
+                        .forEach(::insert)
+                }
+            } else {
+                database.transaction {
+                    update(currentEntity, playlist)
+                    update(currentEntity.toggleLike())
+                }
+            }
+        },
         onPlay = {
             if (songs.any { it.id == mediaMetadata?.id }) playerConnection.togglePlayPause()
             else playerConnection.playQueue(YouTubePlaylistQueue(
@@ -840,16 +878,29 @@ private fun OnlinePlaylistHeader(
         onSearchValueChange = onSearchValueChange,
         onSearchImeAction = onSearchImeAction,
         searchFocusRequester = searchFocusRequester,
+        rightSymbol = if (downloadState == Download.STATE_COMPLETED) "checkmark" else "arrow.down",
         onRightAction = {
-                        menuState.show {
-                            YouTubePlaylistMenu(
-                                playlist = playlist,
-                                songs = songs,
-                                coroutineScope = coroutineScope,
-                                onDismiss = menuState::dismiss,
-                            )
-                        }
-                    },
+            when (downloadState) {
+                Download.STATE_COMPLETED -> removeDownloads(context, songs.map { it.id })
+                Download.STATE_DOWNLOADING, Download.STATE_QUEUED ->
+                    cancelDownloads(context, songs.map { it.id }, downloads)
+                else -> downloadSongs(
+                    context,
+                    songs.map { DownloadTarget(it.id, it.title, it.artists.firstOrNull()?.name, it.duration ?: 0) },
+                    downloads,
+                )
+            }
+        },
+        onMoreAction = {
+            menuState.show {
+                YouTubePlaylistMenu(
+                    playlist = playlist,
+                    songs = songs,
+                    coroutineScope = coroutineScope,
+                    onDismiss = menuState::dismiss,
+                )
+            }
+        },
         modifier = modifier.padding(top = com.convx.music.ui.component.topBarContentPadding()),
     )
 }

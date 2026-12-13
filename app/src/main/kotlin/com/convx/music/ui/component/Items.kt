@@ -315,12 +315,12 @@ inline fun ListItem(
                     text = title,
                     fontSize = titleFontSize,
                     lineHeight = titleLineHeight,
-                    color = onSurface,
-                    fontWeight = titleFontWeight,
+                    color = if (isActive) Color(0xFF1DB954) else onSurface,
+                    fontWeight = if (isActive) FontWeight.SemiBold else titleFontWeight,
                     letterSpacing = titleLetterSpacing,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = titleChrome.sharedTitleSource(title),
+                    modifier = (if (isActive) Modifier else titleChrome).sharedTitleSource(title),
                 )
 
                 if (subtitle != null) {

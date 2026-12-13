@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
 import coil3.imageLoader
@@ -70,6 +71,7 @@ import com.convx.music.LocalPlayerConnection
 import com.convx.music.R
 import com.convx.music.core.AudioDeviceMenu
 import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
+import com.convx.music.ui.ios.compat.CircularProgressIndicator
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.Text
 import kotlinx.coroutines.Dispatchers
@@ -97,8 +99,8 @@ fun StreamMiniPlayer(
 
 /**
  * Compact dark-tinted mini-player bar matching [StreamPlayer]:
- * rounded artwork, combined "Title • Artist" marquee + live green audio output line,
- * audio-device switcher, circular +/check save toggle, play/pause, and a slim 2dp bottom progress line.
+ * rounded artwork, stacked title + artist/device subtitle,
+ * audio-device switcher, circular +/check save toggle, play/pause with buffering indicator, and a slim 2dp bottom progress line.
  */
 @Composable
 fun StreamMiniPlayer(
@@ -125,6 +127,7 @@ private fun StreamMiniPlayerContent(
 
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
     val isPlaying by playerConnection.isEffectivelyPlaying.collectAsStateWithLifecycle()
+    val playbackState by playerConnection.playbackState.collectAsStateWithLifecycle()
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
     val canSkipNext by playerConnection.canSkipNext.collectAsStateWithLifecycle()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsStateWithLifecycle()
@@ -153,6 +156,7 @@ private fun StreamMiniPlayerContent(
     }
 
     val isLiked = currentSong?.song?.liked == true
+    val isBuffering = playbackState == Player.STATE_BUFFERING
     val palette = rememberStreamArtworkPalette(mediaMetadata?.thumbnailUrl)
     val animatedSurface by animateColorAsState(
         targetValue = Color(palette.miniPlayerArgb),
@@ -165,27 +169,14 @@ private fun StreamMiniPlayerContent(
 
     val titleText = mediaMetadata?.title.orEmpty().ifBlank { stringResource(R.string.not_playing) }
     val artistText = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
-    val titleArtistAnnotated = remember(titleText, artistText) {
-        buildAnnotatedString {
-            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
-                append(titleText)
-            }
-            if (artistText.isNotBlank()) {
-                withStyle(SpanStyle(color = Color.White.copy(alpha = 0.70f), fontWeight = FontWeight.Normal)) {
-                    append(" • ")
-                    append(artistText)
-                }
-            }
-        }
-    }
     val activeDeviceName = audioOutput?.name?.takeIf { it.isNotBlank() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .height(58.dp)
-            .clip(ContinuousRoundedRectangle(10.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .height(56.dp)
+            .clip(ContinuousRoundedRectangle(6.dp))
             .background(animatedSurface)
             .then(
                 if (onExpand != null) Modifier.clickable(onClick = onExpand) else Modifier,
@@ -204,8 +195,8 @@ private fun StreamMiniPlayerContent(
                 contentDescription = stringResource(R.string.album_art),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(ContinuousRoundedRectangle(6.dp))
+                    .size(40.dp)
+                    .clip(ContinuousRoundedRectangle(4.dp))
                     .background(Color.White.copy(alpha = 0.08f)),
             )
 
@@ -248,8 +239,11 @@ private fun StreamMiniPlayerContent(
                     },
             ) {
                 Text(
-                    text = titleArtistAnnotated,
+                    text = titleText,
+                    color = Color.White,
                     fontSize = 13.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.basicMarquee(),
@@ -270,11 +264,23 @@ private fun StreamMiniPlayerContent(
                             text = activeDeviceName,
                             color = accentColor,
                             fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                } else if (artistText.isNotBlank()) {
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = artistText,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -287,7 +293,7 @@ private fun StreamMiniPlayerContent(
                 Icon(
                     painter = painterResource(audioOutputIconRes(audioOutput?.type)),
                     contentDescription = stringResource(R.string.stream_player_audio_output),
-                    tint = if (activeDeviceName != null) accentColor else Color.White.copy(alpha = 0.80f),
+                    tint = if (activeDeviceName != null) accentColor else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -304,14 +310,22 @@ private fun StreamMiniPlayerContent(
                 onClick = playerConnection::togglePlayPause,
                 contentDescription = stringResource(R.string.play_pause),
             ) {
-                Icon(
-                    painter = painterResource(
-                        if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
-                    ),
-                    contentDescription = stringResource(R.string.play_pause),
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp),
-                )
+                if (isBuffering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White,
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(
+                            if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+                        ),
+                        contentDescription = stringResource(R.string.play_pause),
+                        tint = Color.White,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
             }
         }
 

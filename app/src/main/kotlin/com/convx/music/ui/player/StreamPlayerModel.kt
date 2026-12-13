@@ -32,7 +32,7 @@ data class StreamLyricsPreview(
 object StreamPlayerModel {
     const val BASE_DARK_ARGB: Int = 0xFF121212.toInt()
     const val DEFAULT_SEED_ARGB: Int = 0xFF334155.toInt()
-    const val ACCENT_MINT_ARGB: Int = 0xFF22D37A.toInt()
+    const val ACCENT_MINT_ARGB: Int = 0xFF1DB954.toInt()
 
     /**
      * Builds a cohesive dark-gradient palette from an artwork's dominant ARGB color.
@@ -54,8 +54,8 @@ object StreamPlayerModel {
         val cardLight = if (isAchromatic) 0.28f else hsl[2].coerceIn(0.32f, 0.44f)
         val lyricsCardArgb = hslToRgb(hue, cardSat, cardLight)
 
-        val miniSat = if (isAchromatic) 0.06f else hsl[1].coerceIn(0.26f, 0.56f)
-        val miniLight = if (isAchromatic) 0.18f else hsl[2].coerceIn(0.18f, 0.27f)
+        val miniSat = if (isAchromatic) 0.08f else hsl[1].coerceIn(0.32f, 0.64f)
+        val miniLight = if (isAchromatic) 0.20f else hsl[2].coerceIn(0.20f, 0.30f)
         val miniPlayerArgb = hslToRgb(hue, miniSat, miniLight)
 
         return StreamPlayerPalette(
