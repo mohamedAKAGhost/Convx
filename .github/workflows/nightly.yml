@@ -53,20 +53,29 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Decode release keystore
+      - name: Prepare release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p app/keystore
-          echo "$KEYSTORE_BASE64" | base64 -d > app/keystore/release.keystore
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/keystore/release.keystore
+          else
+            echo "Release signing secrets not configured; falling back to debug keystore."
+            cp ~/.android/debug.keystore app/keystore/release.keystore
+            echo "USE_FALLBACK_SIGNING=true" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Universal GMS Release APK
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
-          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ env.USE_FALLBACK_SIGNING == 'true' && 'android' || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ env.USE_FALLBACK_SIGNING == 'true' && 'androiddebugkey' || secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ env.USE_FALLBACK_SIGNING == 'true' && 'android' || secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleUniversalGmsRelease assembleArm32GmsRelease assembleUniversalFossRelease assembleArm32FossRelease -Pnightly=true -PnightlyRun=${{ github.run_number }} -PgithubUpdater=true --no-configuration-cache --console=plain --warning-mode summary -x lint
 

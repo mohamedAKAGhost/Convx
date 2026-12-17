@@ -8,8 +8,8 @@
     </a>
   </p>
   <p>
-    <a href="https://github.com/cosmictaserdev-creator/Convx/releases/tag/2.0.4-nightly">
-      <img src="https://img.shields.io/badge/Download-Nightly%202.0.4-5268D8?style=for-the-badge&logo=android&logoColor=white" alt="Download Convx Nightly 2.0.4">
+    <a href="https://github.com/mohamedAKAGhost/Convx/releases/tag/2.0.5-nightly">
+      <img src="https://img.shields.io/badge/Download-Nightly%202.0.5-5268D8?style=for-the-badge&logo=android&logoColor=white" alt="Download Convx Nightly 2.0.5">
     </a>
     <a href="https://github.com/cosmictaserdev-creator/Convx/stargazers">
       <img src="https://img.shields.io/github/stars/cosmictaserdev-creator/Convx?style=for-the-badge&logo=github&color=1e1e2e" alt="Convx stars on GitHub">
@@ -17,8 +17,8 @@
     <a href="https://github.com/cosmictaserdev-creator/Convx/forks">
       <img src="https://img.shields.io/github/forks/cosmictaserdev-creator/Convx?style=for-the-badge&logo=github&color=1e1e2e" alt="Convx forks on GitHub">
     </a>
-    <a href="https://github.com/cosmictaserdev-creator/Convx/releases">
-      <img src="https://img.shields.io/github/downloads/cosmictaserdev-creator/Convx/total?style=for-the-badge&label=total%20downloads&logo=github" alt="Total Convx release downloads">
+    <a href="https://github.com/mohamedAKAGhost/Convx/releases">
+      <img src="https://img.shields.io/github/downloads/mohamedAKAGhost/Convx/total?style=for-the-badge&label=total%20downloads&logo=github" alt="Total Convx release downloads">
     </a>
   </p>
   <p>
@@ -41,7 +41,7 @@
 </div>
 
 > [!CAUTION]
-> **Nightly 2.0.4 is the build to use right now.** Download it from [GitHub Releases](https://github.com/cosmictaserdev-creator/Convx/releases/tag/2.0.4-nightly). Nightlies are pre-release builds, so expect the occasional rough edge. A refreshed Stable release will follow once the remaining issues are fixed.
+> **Nightly 2.0.5 is the build to use right now.** Download it from [GitHub Releases](https://github.com/mohamedAKAGhost/Convx/releases/tag/2.0.5-nightly). Nightlies are pre-release builds, so expect the occasional rough edge. A refreshed Stable release will follow once the remaining issues are fixed.
 >
 > The project website is being reworked, so download from GitHub Releases for now.
 
@@ -77,7 +77,7 @@ Convx brings music discovery, playback, lyrics, and your library together in one
 
 ## Download
 
-- **Nightly 2.0.4:** [Download from GitHub Releases](https://github.com/cosmictaserdev-creator/Convx/releases/tag/2.0.4-nightly). Nightlies are pre-release builds and may be unstable. On a 32-bit-only phone (for example Galaxy A13) that says "app not compatible", download the `arm32` APK from the same release.
+- **Nightly 2.0.5:** [Download from GitHub Releases](https://github.com/mohamedAKAGhost/Convx/releases/tag/2.0.5-nightly). Nightlies are pre-release builds and may be unstable. On a 32-bit-only phone (for example Galaxy A13) that says "app not compatible", download the `arm32` APK from the same release.
 
 The project website is being reworked. Use GitHub Releases for downloads for now.
 
