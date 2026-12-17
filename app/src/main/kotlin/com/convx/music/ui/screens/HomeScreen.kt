@@ -668,6 +668,43 @@ fun HomeScreen(
                     } else if (selectedChip != null) {
                         chipFeedContent(deps, homePage)
                     } else {
+                        val quickAccessTiles = buildList {
+                            homeState.speedDialItems.forEach { item ->
+                                add(
+                                    QuickAccessTile(
+                                        id = item.id,
+                                        title = item.title,
+                                        thumbnailUrl = item.thumbnail,
+                                        onClick = { deps.openYtItem(item) },
+                                    )
+                                )
+                            }
+                            if (size < 6) {
+                                accountPlaylists.orEmpty().forEach { playlist ->
+                                    add(
+                                        QuickAccessTile(
+                                            id = playlist.id,
+                                            title = playlist.title,
+                                            thumbnailUrl = playlist.thumbnail,
+                                            onClick = { deps.openYtItem(playlist) },
+                                        )
+                                    )
+                                }
+                            }
+                            if (size < 6) {
+                                quickPicks.orEmpty().forEach { song ->
+                                    add(
+                                        QuickAccessTile(
+                                            id = song.id,
+                                            title = song.song.title,
+                                            thumbnailUrl = song.song.thumbnailUrl,
+                                            onClick = { onLocalItemClick(song) },
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        homeQuickAccessGrid(tiles = quickAccessTiles)
                         figmaHomeContent(
                             deps = deps,
                             mediaMetadata = mediaMetadataState,

@@ -20,8 +20,10 @@ import androidx.compose.ui.unit.sp
  */
 object AppleTokens {
     val AccentRed = ConvxDesignTokens.Colors.AccentRed
+    val AccentGreen = ConvxDesignTokens.Colors.AccentGreen
+    val AccentGreenDark = ConvxDesignTokens.Colors.AccentGreenDark
 
-    // Surfaces — Apple-style soft dark greys, not pure black (pure black is an OLED opt-in via PureBlack).
+    // Surfaces — deep charcoal dark greys (pure black remains an OLED opt-in via PureBlack).
     val Bg = ConvxDesignTokens.Colors.Background
     val BgElevated = ConvxDesignTokens.Colors.BackgroundElevated
     val Card = ConvxDesignTokens.Colors.Card

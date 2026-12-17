@@ -86,7 +86,7 @@ fun AppleMiniPlayer(
     // Theme settings
     val pureBlack by rememberPreference(PureBlackMiniPlayerKey, defaultValue = false)
     val isSystemInDarkTheme = isSystemInDarkTheme()
-    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
     val preferredDark = remember(darkTheme, isSystemInDarkTheme) {
         if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
     }
@@ -149,11 +149,11 @@ fun AppleMiniPlayer(
     )
     
     // Memoize colors
-    val backgroundColor = if (pureBlack && useDarkTheme) Color.Black else AppTheme.colorScheme.surface
+    val backgroundColor = if (pureBlack && useDarkTheme) Color(0xFF181818) else AppTheme.colorScheme.surfaceContainerHigh
     val isDynamicBackground = miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
-    
-    val primaryColor = if (isDynamicBackground) Color.White else AppTheme.colorScheme.primary
-    val outlineColor = if (isDynamicBackground) Color.White.copy(alpha = 0.5f) else AppTheme.colorScheme.outline
+
+    val primaryColor = if (isDynamicBackground || useDarkTheme) Color.White else AppTheme.colorScheme.onSurface
+    val outlineColor = if (isDynamicBackground) Color.White.copy(alpha = 0.45f) else AppTheme.colorScheme.outline
     val onSurfaceColor = if (isDynamicBackground) Color.White else AppTheme.colorScheme.onSurface
     val errorColor = AppTheme.colorScheme.error
 
@@ -229,11 +229,10 @@ fun AppleMiniPlayer(
         Box(
             modifier = Modifier
                 .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
-                // Reserve MiniPlayerHeight even though the visible bar is 48 dp tall.
-                .height(48.dp)
+                .height(56.dp)
                 .align(Alignment.Center)
                 .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(color = backgroundColor)
         ) {
             MiniPlayerBackgroundLayer(
@@ -245,11 +244,12 @@ fun AppleMiniPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .padding(horizontal = 8.dp)
+                    .height(2.dp)
                     .align(Alignment.BottomCenter)
                     .drawWithContent {
                         val progress = progressState.progress
-                        val trackColor = outlineColor.copy(alpha = 0.2f)
+                        val trackColor = outlineColor.copy(alpha = 0.24f)
                         drawRect(trackColor)
                         drawRect(primaryColor, size = Size(size.width * progress, size.height))
                     }
@@ -257,13 +257,13 @@ fun AppleMiniPlayer(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(color = outlineColor.copy(alpha = 0.2f))
                 ) {
                     mediaMetadata?.let { metadata ->

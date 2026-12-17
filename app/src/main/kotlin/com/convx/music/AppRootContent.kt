@@ -231,7 +231,7 @@ internal fun AppRootContent(
 ) {
     AppStartupEffects(activity, playerConnection)
 
-    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
     val playerBackgroundStyle by rememberEnumPreference(
         PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.GRADIENT,

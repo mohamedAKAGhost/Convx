@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
@@ -42,6 +43,7 @@ import androidx.compose.material3.FilterChipDefaults
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.AppTheme
 import com.convx.music.ui.ios.compat.Text
+import com.convx.music.ui.ios.foundation.IosTheme
 import com.composables.sfsymbols.SfSymbols
 import com.composables.sfsymbols.monochrome.SFChevronDown
 import androidx.compose.runtime.Composable
@@ -85,24 +87,11 @@ fun <T> ChipsRow(
     sideInset: Dp = 0.dp,
 ) {
     val isDark = AppTheme.colorScheme.surface.luminance() <= 0.5f
-    val ambientColor = LocalAmbientBackgroundColor.current.value
-    val defaultContainerColor = com.convx.music.ui.theme.GlassTintTokens.baseSurfaceColor(isDark).copy(
-        alpha = if (isDark) com.convx.music.ui.theme.GlassTintTokens.NavPillFillOpacityDark else com.convx.music.ui.theme.GlassTintTokens.NavPillFillOpacityLight
-    )
-    val defaultSelectedContainerColor = com.convx.music.ui.theme.GlassTintTokens.baseSurfaceColor(isDark).copy(
-        alpha = if (isDark) com.convx.music.ui.theme.GlassTintTokens.PillSelectedFillOpacityDark else com.convx.music.ui.theme.GlassTintTokens.PillSelectedFillOpacityLight
-    )
-    val defaultLabelColor = com.convx.music.ui.theme.GlassTintTokens.glassContentColor(
-        isDark = isDark,
-        activeTint = ambientColor,
-        isSelected = false,
-    )
-    val defaultSelectedLabelColor = com.convx.music.ui.theme.GlassTintTokens.glassContentColor(
-        isDark = isDark,
-        activeTint = ambientColor,
-        isSelected = false, // Ambient tint for applied filter chip
-    )
-    val pillBorder = androidx.compose.foundation.BorderStroke(1.dp, com.convx.music.ui.theme.GlassTintTokens.borderColor(isDark))
+    val iosColors = IosTheme.colors
+    val defaultContainerColor = if (isDark) Color(0xFF2A2A2A) else iosColors.secondarySystemFill
+    val defaultSelectedContainerColor = IosTheme.tint
+    val defaultLabelColor = iosColors.label
+    val defaultSelectedLabelColor = iosColors.onAccent
 
     val effectiveContainerColor = if (containerColor != AppTheme.colorScheme.surfaceContainer) containerColor else defaultContainerColor
     val effectiveSelectedContainerColor = if (selectedContainerColor != AppTheme.colorScheme.secondaryContainer) selectedContainerColor else defaultSelectedContainerColor
@@ -123,18 +112,13 @@ fun <T> ChipsRow(
         chips.forEachIndexed { index, (value, label) ->
             val isSelected = currentValue == value
 
-            val cornerRadius by animateDpAsState(
-                // Selected chips expand into a full pill.
-                targetValue = if (isSelected) 100.dp else 8.dp,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "corner_radius"
-            )
-
             FilterChip(
-                label = { Text(label) },
+                label = {
+                    Text(
+                        text = label,
+                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                    )
+                },
                 selected = isSelected,
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = effectiveContainerColor,
@@ -143,12 +127,12 @@ fun <T> ChipsRow(
                     selectedLabelColor = effectiveSelectedLabelColor,
                 ),
                 onClick = { onValueUpdate(value) },
-                shape = RoundedCornerShape(cornerRadius),
-                border = pillBorder,
+                shape = CircleShape,
+                border = null,
                 modifier = Modifier.animateContentSize(
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
                     )
                 )
             )

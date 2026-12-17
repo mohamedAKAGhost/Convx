@@ -7,6 +7,7 @@ package com.convx.music.ui.ios.foundation
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.convx.music.designsystem.ConvxDesignTokens
 
 /**
@@ -72,10 +73,11 @@ data class IosColors(
     val accent: Color,
 ) {
     /** The colour a filled control should draw its label in, over [accent]. */
-    val onAccent: Color get() = Color.White
+    val onAccent: Color
+        get() = if (accent.luminance() <= 0.179f) Color.White else Color.Black
 }
 
-fun lightIosColors(accent: Color = ConvxDesignTokens.Colors.AccentRed): IosColors = IosColors(
+fun lightIosColors(accent: Color = ConvxDesignTokens.Colors.AccentGreenDark): IosColors = IosColors(
     isDark = false,
     systemRed = Color(0xFFFF3B30),
     systemOrange = Color(0xFFFF9500),
@@ -115,12 +117,12 @@ fun lightIosColors(accent: Color = ConvxDesignTokens.Colors.AccentRed): IosColor
     accent = accent,
 )
 
-fun darkIosColors(accent: Color = ConvxDesignTokens.Colors.AccentRed): IosColors = IosColors(
+fun darkIosColors(accent: Color = ConvxDesignTokens.Colors.AccentGreen): IosColors = IosColors(
     isDark = true,
     systemRed = Color(0xFFFF453A),
     systemOrange = Color(0xFFFF9F0A),
     systemYellow = Color(0xFFFFD60A),
-    systemGreen = Color(0xFF30D158),
+    systemGreen = Color(0xFF1ED760),
     systemMint = Color(0xFF63E6E2),
     systemTeal = Color(0xFF40C8E0),
     systemCyan = Color(0xFF64D2FF),
@@ -133,26 +135,26 @@ fun darkIosColors(accent: Color = ConvxDesignTokens.Colors.AccentRed): IosColors
     systemGray2 = Color(0xFF636366),
     systemGray3 = Color(0xFF48484A),
     systemGray4 = Color(0xFF3A3A3C),
-    systemGray5 = Color(0xFF2C2C2E),
-    systemGray6 = Color(0xFF1C1C1E),
+    systemGray5 = Color(0xFF2A2A2A),
+    systemGray6 = Color(0xFF181818),
     label = Color(0xFFFFFFFF),
-    // Keep dark secondary labels at 70% opacity for readability.
-    secondaryLabel = Color(0xB3EBEBF5),
-    tertiaryLabel = Color(0x4DEBEBF5),
-    quaternaryLabel = Color(0x2EEBEBF5),
-    placeholderText = Color(0x4DEBEBF5),
-    systemFill = Color(0x5C787880),
-    secondarySystemFill = Color(0x51787880),
-    tertiarySystemFill = Color(0x3D767680),
-    quaternarySystemFill = Color(0x2E767680),
-    separator = Color(0x99545458),
-    opaqueSeparator = Color(0xFF38383A),
-    // Dark system backgrounds use true black.
-    systemBackground = Color(0xFF000000),
-    secondarySystemBackground = Color(0xFF1C1C1E),
-    tertiarySystemBackground = Color(0xFF2C2C2E),
-    systemGroupedBackground = Color(0xFF000000),
-    secondarySystemGroupedBackground = Color(0xFF1C1C1E),
-    tertiarySystemGroupedBackground = Color(0xFF2C2C2E),
+    // Keep dark secondary labels crisp and legible on charcoal surfaces.
+    secondaryLabel = Color(0xFFB3B3B3),
+    tertiaryLabel = Color(0x80B3B3B3),
+    quaternaryLabel = Color(0x4DB3B3B3),
+    placeholderText = Color(0x80B3B3B3),
+    systemFill = Color(0xFF2A2A2A),
+    secondarySystemFill = Color(0xFF242424),
+    tertiarySystemFill = Color(0xFF282828),
+    quaternarySystemFill = Color(0xFF1E1E1E),
+    separator = Color(0x33FFFFFF),
+    opaqueSeparator = Color(0xFF2E2E2E),
+    // Charcoal dark surfaces by default; OLED pure black stays opt-in via PureBlackKey.
+    systemBackground = Color(0xFF121212),
+    secondarySystemBackground = Color(0xFF181818),
+    tertiarySystemBackground = Color(0xFF282828),
+    systemGroupedBackground = Color(0xFF121212),
+    secondarySystemGroupedBackground = Color(0xFF181818),
+    tertiarySystemGroupedBackground = Color(0xFF282828),
     accent = accent,
 )

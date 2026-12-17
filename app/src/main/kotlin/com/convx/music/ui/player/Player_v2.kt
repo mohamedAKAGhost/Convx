@@ -36,6 +36,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -98,7 +99,9 @@ import com.convx.music.ui.component.PlayerSliderTrack
 import com.convx.music.ui.theme.PlayerSliderColors
 import com.convx.music.utils.rememberEnumPreference
 import com.convx.music.extensions.togglePlayPause
+import com.convx.music.extensions.toggleRepeatMode
 import com.convx.music.extensions.metadata
+import com.convx.music.ui.ios.foundation.IosTheme
 import com.convx.music.ui.component.Lyrics
 import com.convx.music.ui.component.rememberBottomSheetState
 import com.convx.music.ui.component.expandedAnchor
@@ -723,9 +726,9 @@ private fun PlayerV2Content(
         Column(modifier = Modifier.weight(1f)) {
             FadeSwapText(
                 textMetadata?.title ?: "Unknown",
-                style = AppTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.43).sp),
+                style = AppTheme.typography.bodyLarge.copy(fontSize = 21.sp, lineHeight = 26.sp, letterSpacing = (-0.5).sp),
                 color = adaptivePrimary,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 scroll = !state.isCollapsed,
                 modifier = titleModifier.clickable {
                     state.collapseSoft()
@@ -734,9 +737,9 @@ private fun PlayerV2Content(
             )
             FadeSwapText(
                 textMetadata?.artists?.joinToString { it.name }.orEmpty(),
-                style = AppTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.43).sp),
+                style = AppTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.2).sp),
                 color = artistLabelColor,
-                fontWeight = FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
                 scroll = !state.isCollapsed,
                 modifier = artistModifier.clickable {
                     state.collapseSoft()
@@ -751,11 +754,10 @@ private fun PlayerV2Content(
             )
         }
 
+        val likeAccent = IosTheme.tint
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = actionsModifier
-                .flamingoChrome(additiveChrome)
-                .graphicsLayer { if (additiveChrome) alpha = AdditiveChromeContentAlpha }
+            modifier = actionsModifier,
         ) {
             IconButton(
                 onClick = playerConnection::toggleLike,
@@ -765,8 +767,7 @@ private fun PlayerV2Content(
                     PlayerGlyph(
                         slot = if (isLiked) PlayerIconSlot.V2_LIKED else PlayerIconSlot.V2_LIKE,
                         fallback = if (isLiked) R.drawable.flamingo_favorited else R.drawable.flamingo_favorite,
-                        // Show like state with the filled or outline glyph, not a color change.
-                        tint = adaptivePrimary,
+                        tint = if (isLiked) likeAccent else adaptivePrimary,
                         modifier = Modifier.size(28.dp).likePop(isLiked, songId),
                         contentDescription = "Like",
                     )
@@ -1332,6 +1333,7 @@ private fun PlayerV2Content(
                                             .flamingoChrome(additiveChrome)
                                             .graphicsLayer { if (additiveChrome) alpha = AdditiveChromeContentAlpha }
                                     ) {
+                                        val auxLikeAccent = IosTheme.tint
                                         IconButton(
                                             onClick = playerConnection::toggleLike,
                                             modifier = Modifier.size(40.dp),
@@ -1340,7 +1342,7 @@ private fun PlayerV2Content(
                                                 PlayerGlyph(
                                                     slot = if (isLiked) PlayerIconSlot.V2_LIKED else PlayerIconSlot.V2_LIKE,
                                                     fallback = if (isLiked) R.drawable.flamingo_favorited else R.drawable.flamingo_favorite,
-                                                    tint = adaptivePrimary,
+                                                    tint = if (isLiked) auxLikeAccent else adaptivePrimary,
                                                     modifier = Modifier.size(28.dp).likePop(isLiked, songId),
                                                     contentDescription = "Like",
                                                 )
@@ -1616,25 +1618,51 @@ private fun PlayerV2Content(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(30.dp)) // Space between the timeline and transport controls.
+                    Spacer(modifier = Modifier.height(22.dp)) // Space between the timeline and transport controls.
+
+                    val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
+                    val repeatMode by playerConnection.repeatMode.collectAsStateWithLifecycle()
+                    val transportAccent = IosTheme.tint
+                    val playDiscContentColor = if (adaptivePrimary.luminance() > 0.5f) Color.Black else Color.White
 
                     Row(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
-                            .widthIn(max = 302.dp) // 292pt glyph frame + 2x5: 61pt targets centred on 51pt glyphs
-                            .fillMaxWidth()
-                            .flamingoChrome(additiveChrome)
-                            .graphicsLayer { if (additiveChrome) alpha = AdditiveChromeContentAlpha },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        IconButton(
+                            onClick = { if (!isListenTogetherGuest) playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled },
+                            enabled = !isListenTogetherGuest,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .alpha(if (isListenTogetherGuest) 0.4f else 1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                SymbolIcon(
+                                    symbol = sf("SFShuffle"),
+                                    contentDescription = stringResource(R.string.shuffle),
+                                    size = 22.dp,
+                                    tint = if (shuffleModeEnabled) transportAccent else adaptivePrimary.copy(alpha = 0.72f),
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(if (shuffleModeEnabled) transportAccent else Color.Transparent),
+                                )
+                            }
+                        }
+
                         val previousInteraction = remember { MutableInteractionSource() }
                         IconButton(
                             onClick = { if (!isListenTogetherGuest && canSkipPrevious) playerConnection.requestSkip(forward = false) },
                             enabled = !isListenTogetherGuest && canSkipPrevious,
                             interactionSource = previousInteraction,
                             modifier = Modifier
-                                .size(61.dp)
+                                .size(52.dp)
                                 .transportPressDisc(previousInteraction, adaptivePrimary.copy(alpha = 0.16f))
                                 .alpha(if (isListenTogetherGuest || !canSkipPrevious) 0.4f else 1f)
                         ) {
@@ -1642,12 +1670,10 @@ private fun PlayerV2Content(
                                 slot = PlayerIconSlot.V2_PREVIOUS,
                                 fallback = R.drawable.flamingo_rewind,
                                 tint = adaptivePrimary,
-                                modifier = Modifier.size(44.dp).skipGlyphPress(previousInteraction, direction = -1f),
+                                modifier = Modifier.size(36.dp).skipGlyphPress(previousInteraction, direction = -1f),
                                 contentDescription = "Previous",
                             )
                         }
-
-                        Spacer(modifier = Modifier.weight(1f))
 
                         val playInteraction = remember { MutableInteractionSource() }
                         IconButton(
@@ -1660,11 +1686,17 @@ private fun PlayerV2Content(
                             },
                             interactionSource = playInteraction,
                             modifier = Modifier
-                                .size(72.dp)
-                                .transportPressDisc(playInteraction, adaptivePrimary.copy(alpha = 0.16f))
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(adaptivePrimary)
                         ) {
                             if (isListenTogetherGuest) {
-                                SymbolIcon(symbol = if (isMuted) sf("speaker.slash.fill") else sf("speaker.wave.3.fill"), contentDescription = if (isMuted) "Unmute" else "Mute", size = 38.5.dp, tint = adaptivePrimary)
+                                SymbolIcon(
+                                    symbol = if (isMuted) sf("speaker.slash.fill") else sf("speaker.wave.3.fill"),
+                                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                                    size = 28.dp,
+                                    tint = playDiscContentColor,
+                                )
                             } else {
                                 AnimatedPlayerGlyph(
                                     modifier = Modifier.playGlyphPress(playInteraction),
@@ -1673,16 +1705,14 @@ private fun PlayerV2Content(
                                     pauseSlot = PlayerIconSlot.V2_PAUSE,
                                     playFallback = R.drawable.flamingo_play,
                                     pauseFallback = R.drawable.flamingo_pause,
-                                    tint = adaptivePrimary,
-                                    playSize = 44.dp,
-                                    pauseSize = 44.dp,
+                                    tint = playDiscContentColor,
+                                    playSize = 30.dp,
+                                    pauseSize = 30.dp,
                                     playDescription = "Play",
                                     pauseDescription = "Pause",
                                 )
                             }
                         }
-
-                        Spacer(modifier = Modifier.weight(1f))
 
                         val nextInteraction = remember { MutableInteractionSource() }
                         IconButton(
@@ -1690,7 +1720,7 @@ private fun PlayerV2Content(
                             enabled = !isListenTogetherGuest && canSkipNext,
                             interactionSource = nextInteraction,
                             modifier = Modifier
-                                .size(61.dp)
+                                .size(52.dp)
                                 .transportPressDisc(nextInteraction, adaptivePrimary.copy(alpha = 0.16f))
                                 .alpha(if (isListenTogetherGuest || !canSkipNext) 0.4f else 1f)
                         ) {
@@ -1698,9 +1728,34 @@ private fun PlayerV2Content(
                                 slot = PlayerIconSlot.V2_NEXT,
                                 fallback = R.drawable.flamingo_fforward,
                                 tint = adaptivePrimary,
-                                modifier = Modifier.size(44.dp).skipGlyphPress(nextInteraction, direction = 1f),
+                                modifier = Modifier.size(36.dp).skipGlyphPress(nextInteraction, direction = 1f),
                                 contentDescription = "Next",
                             )
+                        }
+
+                        val repeatActive = repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
+                        IconButton(
+                            onClick = { if (!isListenTogetherGuest) playerConnection.player.toggleRepeatMode() },
+                            enabled = !isListenTogetherGuest,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .alpha(if (isListenTogetherGuest) 0.4f else 1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                SymbolIcon(
+                                    symbol = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) sf("SFRepeat1") else sf("SFRepeat"),
+                                    contentDescription = stringResource(R.string.repeat_mode_all),
+                                    size = 22.dp,
+                                    tint = if (repeatActive) transportAccent else adaptivePrimary.copy(alpha = 0.72f),
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(if (repeatActive) transportAccent else Color.Transparent),
+                                )
+                            }
                         }
                     }
 
@@ -1934,9 +1989,14 @@ private fun V2SeekSection(
     val isTrackDragged by trackInteractionSource.collectIsDraggedAsState()
     val isTrackPressed by trackInteractionSource.collectIsPressedAsState()
     val trackHeight by animateDpAsState(
-        targetValue = if (isTrackDragged || isTrackPressed) 12.dp else 7.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (isTrackDragged || isTrackPressed) 8.dp else 4.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "trackScale",
+    )
+    val thumbSize by animateDpAsState(
+        targetValue = if (isTrackDragged || isTrackPressed) 16.dp else 12.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "thumbScale",
     )
     val duration = durationProvider().coerceAtLeast(0)
     // Keep a 23dp visual slot while the Slider retains its 48dp touch target.
@@ -1948,18 +2008,22 @@ private fun V2SeekSection(
         onValueChangeFinished = { if (enabled) onScrubEnd() },
         enabled = enabled && duration > 0,
         interactionSource = trackInteractionSource,
-        thumb = { Spacer(modifier = Modifier.size(0.dp)) },
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(thumbSize)
+                    .clip(CircleShape)
+                    .background(activeColor),
+            )
+        },
         track = { sliderState ->
             PlayerSliderTrack(
                 sliderState = sliderState,
                 trackHeight = trackHeight,
                 colors = PlayerSliderColors.getSliderColors(
                     activeColor = activeColor,
-                    inactiveAlpha = if (additiveChrome) 0.05f else 0.3f,
+                    inactiveAlpha = 0.25f,
                 ),
-                modifier = Modifier.flamingoChrome(additiveChrome).graphicsLayer {
-                    if (additiveChrome) alpha = 0.45f
-                },
             )
         },
         modifier = Modifier.fillMaxWidth().requiredHeight(48.dp),

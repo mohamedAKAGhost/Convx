@@ -102,7 +102,7 @@ import com.materialkolor.rememberDynamicColorScheme
 fun ThemeScreen(
     navController: NavController,
 ) {
-    val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.AUTO)
+    val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.ON)
     // The preview needs this value even though its toggle lives in advanced settings.
     val (pureBlack) = rememberPreference(PureBlackKey, defaultValue = false)
     val (selectedThemeColorInt, onSelectedThemeColorChange) = rememberPreference(
@@ -133,7 +133,7 @@ fun ThemeScreen(
 
     // Reset theme colors without deleting the selected home background image.
     val onReset: () -> Unit = {
-        onDarkModeChange(DarkMode.AUTO)
+        onDarkModeChange(DarkMode.ON)
         onSelectedThemeColorChange(DefaultThemeColor.toArgb())
         onDynamicThemeChange(true)
     }

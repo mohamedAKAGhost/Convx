@@ -8,10 +8,12 @@ import androidx.compose.ui.unit.sp
 object ConvxDesignTokens {
     object Colors {
         val AccentRed = Color(0xFFFA2D48)
+        val AccentGreen = Color(0xFF1ED760)
+        val AccentGreenDark = Color(0xFF1DB954)
         val Background = Color(0xFF121212)
-        val BackgroundElevated = Color(0xFF1A1A1A)
-        val Card = Color(0xFF1C1C1E)
-        val CardSecondary = Color(0xFF2C2C2E)
+        val BackgroundElevated = Color(0xFF181818)
+        val Card = Color(0xFF242424)
+        val CardSecondary = Color(0xFF2A2A2A)
         val SecondaryLabel = Color(0xFFA1A1AA)
     }
 
@@ -36,9 +38,9 @@ object ConvxDesignTokens {
         val ItemGap = 16.dp
         val SectionGap = 24.dp
         val TextGap = 2.dp
-        val ArtworkCorner = 8.dp
-        val CardCorner = 14.dp
-        val LargeCardCorner = 18.dp
+        val ArtworkCorner = 6.dp
+        val CardCorner = 12.dp
+        val LargeCardCorner = 14.dp
     }
 
     object Type {

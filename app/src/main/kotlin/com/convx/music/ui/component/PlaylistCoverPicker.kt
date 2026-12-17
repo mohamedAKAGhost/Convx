@@ -57,7 +57,7 @@ fun rememberPlaylistCoverPicker(
 ): () -> Unit {
     val context = LocalContext.current
     val playlistCommands: PlaylistCommands = koinInject()
-    val (darkMode) = rememberEnumPreference(DarkModeKey, DarkMode.AUTO)
+    val (darkMode) = rememberEnumPreference(DarkModeKey, DarkMode.ON)
     val darkTheme = darkMode == DarkMode.ON || (darkMode == DarkMode.AUTO && isSystemInDarkTheme())
     val cropColor = AppTheme.colorScheme
 

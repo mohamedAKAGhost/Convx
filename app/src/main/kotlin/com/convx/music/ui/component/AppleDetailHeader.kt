@@ -45,6 +45,7 @@ import com.convx.music.ui.ios.compat.AppTheme
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.LocalContentColor
 import com.convx.music.ui.ios.compat.Text
+import com.convx.music.ui.ios.foundation.IosTheme
 import com.convx.music.ui.theme.AppleTokens
 import com.convx.music.ui.utils.bounceClick
 import com.convx.music.utils.readLocalAudioProperties
@@ -92,7 +93,7 @@ fun DetailArtworkCard(
     widthFraction: Float = DetailArtworkFraction,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    val shape = ContinuousRoundedRectangle(AppleTokens.CardCorner)
+    val shape = ContinuousRoundedRectangle(AppleTokens.Artwork)
     val hasArtwork = model != null && (model !is String || model.isNotBlank())
     Box(
         modifier = modifier
@@ -222,26 +223,28 @@ fun DetailActionRow(
             SymbolIcon(symbol = sf("SFShuffle"), contentDescription = stringResource(R.string.shuffle_label), size = 22.dp)
         }
 
+        val playFill = IosTheme.tint
+        val playContent = IosTheme.colors.onAccent
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .weight(1f)
                 .height(DetailActionHeight)
                 .clip(ContinuousRoundedRectangle(percent = 50))
-                .background(onTint)
+                .background(playFill)
                 .bounceClick(onClick = onPlay),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                AnimatedPlayPauseIcon(isPlaying = isPlaying, tint = tint, size = 17.dp)
+                AnimatedPlayPauseIcon(isPlaying = isPlaying, tint = playContent, size = 17.dp)
                 Text(
                     text = stringResource(if (isPlaying) R.string.pause else R.string.play),
                     fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.43).sp,
-                    color = tint,
+                    color = playContent,
                     maxLines = 1,
                 )
             }

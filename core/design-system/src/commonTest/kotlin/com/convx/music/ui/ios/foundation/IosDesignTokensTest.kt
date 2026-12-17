@@ -19,9 +19,9 @@ class IosDesignTokensTest {
         val dark = darkIosColors()
 
         assertEquals(Color.White, light.systemBackground)
-        assertEquals(Color.Black, dark.systemBackground)
-        assertEquals(ConvxDesignTokens.Colors.AccentRed, light.accent)
-        assertEquals(ConvxDesignTokens.Colors.AccentRed, dark.accent)
+        assertEquals(ConvxDesignTokens.Colors.Background, dark.systemBackground)
+        assertEquals(ConvxDesignTokens.Colors.AccentGreenDark, light.accent)
+        assertEquals(ConvxDesignTokens.Colors.AccentGreen, dark.accent)
         assertEquals(44f, IosMetrics.ListRowHeight.value)
         assertEquals(26f, IosMetrics.GroupedCornerRadius.value)
     }

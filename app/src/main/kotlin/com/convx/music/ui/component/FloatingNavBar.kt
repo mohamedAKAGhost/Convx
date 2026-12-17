@@ -230,8 +230,8 @@ private fun AppFloatingNavBarChrome(
     // The Library screens' accent, so the selected tab matches the icons on those screens.
     val selectedIconColor = IosTheme.tint
     val selectedLabelColor = selectedIconColor
-    // Keep every tab readable, including after restoring an older theme backup.
-    val unselectedIconColor = AppTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+    // Keep every tab readable with a clear active/inactive contrast hierarchy.
+    val unselectedIconColor = AppTheme.colorScheme.onSurface.copy(alpha = 0.68f)
     val unselectedLabelColor = unselectedIconColor
 
     val targetRimColor = com.convx.music.ui.theme.GlassTintTokens.pluckColor(isDark, ambientColor, glassConfig.highlightColor)
@@ -271,6 +271,26 @@ private fun AppFloatingNavBarChrome(
         pureBlack -> Color.White
         else -> AppTheme.colorScheme.onSurface
     }
+    val accessoryShape = ContinuousRoundedRectangle(12.dp)
+    val accessoryBackgroundColor = when {
+        useGlass -> Color.Transparent
+        pureBlack -> Color(0xFF1A1A1A)
+        appBackgroundColorInt != 0 -> Color(appBackgroundColorInt)
+        else -> AppTheme.colorScheme.surfaceContainerHigh
+    }
+    val accessoryGlassModifier = if (useGlass) {
+        Modifier.liquidGlass(
+            config = glassConfig,
+            shape = accessoryShape,
+            highlightAlpha = navHighlightAlpha,
+            frozen = combinedBackdropFrozen,
+            rimTintColor = rimTintColor,
+            outerShadow = false,
+        )
+    } else {
+        Modifier
+    }
+
     // One mini player for every fold state; [isInline] only restyles it.
     val playerAccessory: (@Composable (Modifier, Boolean) -> Unit)? =
         if (showPlayerAccessory) {
@@ -282,7 +302,7 @@ private fun AppFloatingNavBarChrome(
                     onLyricsClick = onAccessoryLyricsClick,
                     onQueueClick = onAccessoryQueueClick,
                     onLongClick = onAccessoryLongClick,
-                    modifier = accessoryModifier.then(tabBarContentModifier),
+                    modifier = accessoryModifier.then(accessoryGlassModifier),
                 )
             }
         } else {
@@ -309,11 +329,11 @@ private fun AppFloatingNavBarChrome(
         tabBarContentModifier = tabBarContentModifier,
         colors = FloatingTabBarDefaults.colors(
             backgroundColor = backgroundColor,
-            accessoryBackgroundColor = backgroundColor,
+            accessoryBackgroundColor = accessoryBackgroundColor,
         ),
         shapes = FloatingTabBarDefaults.shapes(
             tabBarShape = NavBarShape,
-            accessoryShape = NavBarShape,
+            accessoryShape = accessoryShape,
         ),
         sizes = FloatingTabBarDefaults.sizes(),
         elevations = FloatingTabBarDefaults.elevations(),

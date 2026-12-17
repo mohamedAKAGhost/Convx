@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.AppTheme
 import com.convx.music.ui.ios.compat.Text
+import com.convx.music.ui.ios.foundation.IosTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -236,6 +237,8 @@ fun HomeHeroCard(
                     iconRes = R.drawable.play,
                     label = stringResource(R.string.play),
                     onClick = onPlay,
+                    containerColor = IosTheme.tint,
+                    contentColor = IosTheme.colors.onAccent,
                 )
                 HeroPill(
                     iconRes = R.drawable.shuffle,
@@ -252,29 +255,31 @@ private fun HeroPill(
     iconRes: Int,
     label: String,
     onClick: () -> Unit,
+    containerColor: Color = Color.White.copy(alpha = 0.22f),
+    contentColor: Color = Color.White,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.22f))
+            .background(containerColor)
             .bounceClick(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = Color.White,
+            tint = contentColor,
             modifier = Modifier.size(17.dp),
         )
         Text(
             text = label,
             style = AppTheme.typography.labelLarge,
             fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             letterSpacing = (-0.43).sp,
-            color = Color.White,
+            color = contentColor,
             maxLines = 1,
         )
     }

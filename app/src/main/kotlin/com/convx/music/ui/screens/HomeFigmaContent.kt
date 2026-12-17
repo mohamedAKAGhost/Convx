@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -75,6 +76,116 @@ import com.music.innertube.models.ArtistItem
 import com.music.innertube.models.PlaylistItem
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.YTItem
+
+/** Compact tile model for the 2-column quick-access grid at the top of Home. */
+internal data class QuickAccessTile(
+    val id: String,
+    val title: String,
+    val thumbnailUrl: String?,
+    val onClick: () -> Unit,
+)
+
+/** 2-column compact quick-access grid (up to 6 items) shown right below the Home filter pills. */
+internal fun LazyListScope.homeQuickAccessGrid(
+    tiles: List<QuickAccessTile>,
+    modifier: Modifier = Modifier,
+) {
+    val visibleTiles = tiles.distinctBy { it.id }.take(6)
+    if (visibleTiles.size < 2) return
+    item(key = "home_quick_access_grid", contentType = "quick_access_grid") {
+        val rows = remember(visibleTiles) { visibleTiles.chunked(2) }
+        val colors = IosTheme.colors
+        val tileBg = if (colors.isDark) Color(0xFF282828) else colors.secondarySystemBackground
+        val tileShape = RoundedCornerShape(6.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = LocalPageMetrics.current.gutter)
+                .animateItem(),
+        ) {
+            rows.forEach { rowTiles ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    rowTiles.forEach { tile ->
+                        QuickAccessGridTile(
+                            tile = tile,
+                            background = tileBg,
+                            shape = tileShape,
+                            labelColor = colors.label,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (rowTiles.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAccessGridTile(
+    tile: QuickAccessTile,
+    background: Color,
+    shape: RoundedCornerShape,
+    labelColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val request = remember(tile.thumbnailUrl, context) {
+        ImageRequest.Builder(context)
+            .data(tile.thumbnailUrl)
+            .crossfade(true)
+            .build()
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .height(56.dp)
+            .clip(shape)
+            .background(background)
+            .clickable(onClick = tile.onClick),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(56.dp)
+                .background(labelColor.copy(alpha = 0.08f)),
+        ) {
+            if (!tile.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(56.dp),
+                )
+            } else {
+                SymbolIcon(
+                    symbol = sf("SFMusicNote"),
+                    contentDescription = null,
+                    size = 20.dp,
+                    tint = labelColor.copy(alpha = 0.6f),
+                )
+            }
+        }
+        Text(
+            text = tile.title,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = labelColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp),
+        )
+    }
+}
 
 /** Builds the home feed with its header and music recommendation rails. */
 internal fun LazyListScope.figmaHomeContent(
@@ -221,7 +332,7 @@ internal fun HomeSignInCard(onGetStarted: () -> Unit, onDismiss: () -> Unit, mod
             .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            SymbolIcon(symbol = sf("SFMusicNote"), contentDescription = null, size = 44.dp, modifier = Modifier.padding(top = 8.dp).padding(6.dp), tint = colors.systemRed)
+            SymbolIcon(symbol = sf("SFMusicNote"), contentDescription = null, size = 44.dp, modifier = Modifier.padding(top = 8.dp).padding(6.dp), tint = colors.accent)
             Text(
                 text = stringResource(R.string.home_sign_in_card_body),
                 fontSize = 15.sp,
@@ -251,16 +362,16 @@ internal fun HomeSignInCard(onGetStarted: () -> Unit, onDismiss: () -> Unit, mod
                 .padding(end = 4.dp)
                 .fillMaxWidth()
                 .height(44.dp)
-                .clip(ContinuousRoundedRectangle(12.dp))
-                .background(colors.accent.copy(alpha = 0.12f))
+                .clip(CircleShape)
+                .background(colors.accent)
                 .clickable(onClick = onGetStarted),
         ) {
             Text(
                 text = stringResource(R.string.get_started),
                 fontSize = 15.sp,
                 letterSpacing = (-0.23).sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.accent,
+                fontWeight = FontWeight.Bold,
+                color = colors.onAccent,
             )
         }
     }

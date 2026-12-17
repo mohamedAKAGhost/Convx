@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,6 +36,7 @@ import coil3.compose.AsyncImage
 import com.convx.music.R
 import com.convx.music.ui.ios.compat.LocalContentColor
 import com.convx.music.ui.ios.compat.Text
+import com.convx.music.ui.ios.foundation.IosTheme
 import com.convx.music.ui.screens.library.apple.SfStyle
 import com.convx.music.ui.utils.SharedArtworkSeedImage
 import com.convx.music.ui.utils.sharedArtworkTarget
@@ -158,28 +160,42 @@ fun CollectionDetailHeader(
                         color = foreground.copy(alpha = .48f), textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 24.dp))
                 }
-                Row(Modifier.padding(top = 17.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ContrastCircleButton(foreground, onShuffle, size = 54.dp, enabled = enabled) {
-                        SymbolIcon(sf("shuffle"), stringResource(R.string.shuffle), size = 26.dp)
-                    }
+                val accent = IosTheme.tint
+                val onAccent = IosTheme.colors.onAccent
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp, start = 20.dp, end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Row(
-                        Modifier.width(140.dp).height(50.dp).clip(RoundedCornerShape(25.dp))
-                            .background(foreground.copy(alpha = if (enabled) .82f else .4f))
-                            .clickable(enabled = enabled, role = Role.Button, onClick = onPlay),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        val inverse = if (foreground == Color.White) Color.Black else Color.White
-                        SymbolIcon(sf(if (playing) "pause.fill" else "play.fill"), null, tint = inverse, size = 19.dp)
-                        Spacer(Modifier.width(7.dp))
-                        Text(stringResource(if (playing) R.string.pause else R.string.play),
-                            style = SfStyle(19.sp, 23.sp, FontWeight.Bold), color = inverse)
-                    }
-                    if (onRightAction != null) {
-                        ContrastCircleButton(foreground, onRightAction, size = 54.dp) {
-                            SymbolIcon(sf(rightSymbol), stringResource(R.string.more_options), size = 26.dp)
+                        ContrastCircleButton(foreground, onShuffle, size = 48.dp, enabled = enabled) {
+                            SymbolIcon(sf("shuffle"), stringResource(R.string.shuffle), size = 22.dp)
                         }
+                        if (onRightAction != null) {
+                            ContrastCircleButton(foreground, onRightAction, size = 48.dp) {
+                                SymbolIcon(sf(rightSymbol), stringResource(R.string.more_options), size = 22.dp)
+                            }
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(if (enabled) accent else accent.copy(alpha = 0.4f))
+                            .clickable(enabled = enabled, role = Role.Button, onClick = onPlay),
+                    ) {
+                        SymbolIcon(
+                            sf(if (playing) "pause.fill" else "play.fill"),
+                            stringResource(if (playing) R.string.pause else R.string.play),
+                            tint = onAccent,
+                            size = 24.dp,
+                        )
                     }
                 }
                 if (!description.isNullOrBlank()) {

@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -109,7 +112,6 @@ import com.convx.music.ui.component.floatingtabbar.clipWhilePressed
 import com.convx.music.ui.component.rememberPlaybackFraction
 import com.convx.music.playback.PlaybackRepeatMode
 import androidx.compose.ui.graphics.isSpecified
-import com.convx.music.LocalAmbientBackgroundColor
 import com.convx.music.ui.component.asSoftIconTint
 import com.convx.music.ui.component.elasticStretchLayerBlock
 import com.convx.music.ui.component.backdrop.catalog.utils.InteractiveHighlight
@@ -302,8 +304,8 @@ fun FloatingMiniPlayer(
             .onSizeChanged { measuredHeightPx = it.height }
             // Finger-following glow, same as the search pill.
             .then(glow.gestureModifier)
-            // Clip the sheen to the pill while pressed.
-            .clipWhilePressed(glow, com.convx.music.ui.component.shapes.NavContinuousCapsule)
+            // Clip the sheen to the card while pressed.
+            .clipWhilePressed(glow, com.convx.music.ui.component.shapes.ContinuousRoundedRectangle(12.dp))
             .then(glow.modifier)
             // Edge-flick skip only: center drag stretches (via glow above)
             // but never slides or commits. Snaps hop to the card scope.
@@ -427,9 +429,11 @@ fun FloatingMiniPlayer(
             label = "miniPlayerMeasuredHeight",
         )
         val measuredHeight = with(density) { animatedHeightPx.toDp() }
-        val artSize = if (tabStyle) (measuredHeight * 0.6f).coerceIn(36.dp, 60.dp) else ConvxDesignTokens.Metrics.MiniPlayerArtworkSize
-        val artCornerRadius = artSize * 0.22f
+        val artSize = if (tabStyle) (measuredHeight * 0.6f).coerceIn(36.dp, 60.dp) else 40.dp
+        val artCornerRadius = if (tabStyle) 8.dp else 6.dp
         val controlSize = if (tabStyle) (measuredHeight * 0.55f).coerceIn(36.dp, 52.dp) else ConvxDesignTokens.Metrics.MiniPlayerControlSize
+        // Keep playback progress as State so both the bottom progress line and waveform read it in draw phase.
+        val playbackFraction = rememberPlaybackFraction(playerConnection.player, isPlaying)
 
         // Keep one layout during the morph; read animated width in layout/draw to avoid recomposition.
         // The row writes this field before measuring children, so they use the same frame's width.
@@ -451,16 +455,39 @@ fun FloatingMiniPlayer(
                 // mini and search pills always sit at the same height.
                 .then(if (isInline) Modifier.height(SearchBarRowHeight) else Modifier)
                 .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
+                .drawWithContent {
+                    drawContent()
+                    if (!miniPlayerWaveform && !isInline) {
+                        val insetX = 10.dp.toPx()
+                        val trackWidth = (size.width - insetX * 2f).coerceAtLeast(0f)
+                        val trackHeight = 2.dp.toPx()
+                        val trackY = size.height - trackHeight - 1.dp.toPx()
+                        val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                        drawRoundRect(
+                            color = contentColor.copy(alpha = 0.22f),
+                            topLeft = Offset(insetX, trackY),
+                            size = Size(trackWidth, trackHeight),
+                            cornerRadius = radius,
+                        )
+                        val filledWidth = trackWidth * playbackFraction.value.coerceIn(0f, 1f)
+                        if (filledWidth > 0f) {
+                            drawRoundRect(
+                                color = contentColor.copy(alpha = 0.92f),
+                                topLeft = Offset(insetX, trackY),
+                                size = Size(filledWidth, trackHeight),
+                                cornerRadius = radius,
+                            )
+                        }
+                    }
+                }
                 .padding(
-                    horizontal = 12.dp,
+                    horizontal = 10.dp,
                     vertical = if (isInline) 6.dp else 8.dp,
                 ),
         ) {
             if (!tabStyle) {
                 val iconSize = controlSize * 0.5f
                 val playIconSize = controlSize * 0.6f
-                // Keep playback progress as State so the seek bar reads it during drawing.
-                val playbackFraction = rememberPlaybackFraction(playerConnection.player, isPlaying)
                 val waveformSeed = remember(mediaMetadata?.id) { mediaMetadata?.id?.hashCode() ?: 0 }
 
                 // Left-side tap consumer: tapping thumbnail or song info exposes player
