@@ -508,16 +508,22 @@ class SpotifyImportViewModel @Inject constructor(
                             ?.filterIsInstance<SongItem>()
                             ?.distinctBy { it.id }
                             .orEmpty()
-                        val bestMatch = candidates.maxByOrNull { candidate ->
-                            SpotifyMapper.matchScore(
-                                spotifyTitle = song.title,
-                                spotifyArtist = song.artists.joinToString(" ") { it.name },
-                                spotifyDurationMs = song.song.duration * 1000,
-                                candidateTitle = candidate.title,
-                                candidateArtist = candidate.artists.joinToString(" ") { it.name },
-                                candidateDurationSec = candidate.duration,
-                            )
-                        }
+                        // Only accept a candidate that actually resembles the source track;
+                        // otherwise unrelated search results get imported (and liked).
+                        val bestMatch = candidates
+                            .map { candidate ->
+                                candidate to SpotifyMapper.matchScore(
+                                    spotifyTitle = song.title,
+                                    spotifyArtist = song.artists.joinToString(" ") { it.name },
+                                    spotifyDurationMs = song.song.duration * 1000,
+                                    candidateTitle = candidate.title,
+                                    candidateArtist = candidate.artists.joinToString(" ") { it.name },
+                                    candidateDurationSec = candidate.duration,
+                                )
+                            }
+                            .filter { it.second >= MIN_MATCH_SCORE }
+                            .maxByOrNull { it.second }
+                            ?.first
                         matchedSong = bestMatch?.toMediaMetadata()
                     } catch (e: Exception) {
                         reportException(e)
@@ -689,3 +695,6 @@ private suspend fun MusicDatabase.saveImportedPlaylistHeader(
     if (existing == null) insert(entity) else update(entity)
     return entity
 }
+
+/** Minimum title/artist/duration similarity for an imported track to be accepted. */
+private const val MIN_MATCH_SCORE = 0.6
