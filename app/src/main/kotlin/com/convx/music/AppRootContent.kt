@@ -231,6 +231,7 @@ internal fun AppRootContent(
     downloadUtil: dagger.Lazy<DownloadUtil>,
     syncUtils: dagger.Lazy<SyncUtils>,
     historyDataSource: dagger.Lazy<HistoryLocalDataSource>,
+    initialRoute: String? = null,
 ) {
     AppStartupEffects(activity, playerConnection)
 
@@ -370,8 +371,8 @@ internal fun AppRootContent(
             val openSearchOnLaunch = remember {
                 (tabOpenedFromShortcut ?: defaultOpenTab) == NavigationTab.SEARCH
             }
-            val initialMainTabRoute = remember {
-                when (tabOpenedFromShortcut ?: defaultOpenTab) {
+            val initialMainTabRoute = remember(initialRoute) {
+                initialRoute ?: when (tabOpenedFromShortcut ?: defaultOpenTab) {
                     NavigationTab.HOME, NavigationTab.SEARCH -> Screens.Home.route
                     NavigationTab.LIBRARY -> Screens.Library.route
                 }

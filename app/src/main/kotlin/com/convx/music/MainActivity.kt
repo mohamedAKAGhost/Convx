@@ -181,20 +181,30 @@ class MainActivity : ComponentActivity() {
 
         // Cold launch from the launcher only (WelcomeActivity hands off with this extra);
         // notification/deep-link opens go straight to the app.
-        val playIntro = savedInstanceState == null && intent.getBooleanExtra(EXTRA_PLAY_INTRO, false)
         setContent {
-            var showIntro by rememberSaveable { mutableStateOf(playIntro) }
+            var showSettings by rememberSaveable { mutableStateOf(false) }
+            AppStartupEffects(this@MainActivity, playerConnection)
             Box(Modifier.fillMaxSize()) {
-                AppRootContent(
-                    activity = this@MainActivity,
-                    intentRouter = deepLinkRouter,
-                    playerConnection = playerConnection,
-                    database = database,
-                    downloadUtil = downloadUtil,
-                    syncUtils = syncUtils,
-                    historyDataSource = historyDataSource,
-                )
-                if (showIntro) com.convx.music.ui.component.ConvxIntro(onFinished = { showIntro = false })
+                if (showSettings) {
+                    androidx.activity.compose.BackHandler(enabled = true) {
+                        showSettings = false
+                    }
+                    AppRootContent(
+                        activity = this@MainActivity,
+                        intentRouter = deepLinkRouter,
+                        playerConnection = playerConnection,
+                        database = database,
+                        downloadUtil = downloadUtil,
+                        syncUtils = syncUtils,
+                        historyDataSource = historyDataSource,
+                        initialRoute = "settings",
+                    )
+                } else {
+                    com.convx.music.ui.pulse.PulseApp(
+                        playerConnection = playerConnection,
+                        onOpenSettings = { showSettings = true },
+                    )
+                }
             }
         }
     }
