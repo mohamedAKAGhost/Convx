@@ -68,11 +68,13 @@ fun PulseApp(
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val waveformMode by viewModel.waveformMode.collectAsStateWithLifecycle()
     val lyricsZoom by viewModel.lyricsZoom.collectAsStateWithLifecycle()
+    val selectedLocalFolder by viewModel.selectedLocalFolder.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
 
     var playerExpanded by remember { mutableStateOf(false) }
     var libraryFilter by remember { mutableStateOf("All") }
+    var pendingPickFolder by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -81,10 +83,25 @@ fun PulseApp(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        uri?.let { viewModel.selectLocalFolder(it) }
+    }
+
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) viewModel.scanLocalAudio()
+        if (granted) {
+            if (pendingPickFolder) {
+                pendingPickFolder = false
+                folderPickerLauncher.launch(null)
+            } else {
+                viewModel.scanLocalAudio()
+            }
+        } else {
+            pendingPickFolder = false
+        }
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -100,9 +117,19 @@ fun PulseApp(
     }
 
     val requestLocalScan: () -> Unit = {
+        pendingPickFolder = false
         if (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED) {
             viewModel.scanLocalAudio()
         } else {
+            audioPermissionLauncher.launch(audioPermission)
+        }
+    }
+
+    val requestPickFolder: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED) {
+            folderPickerLauncher.launch(null)
+        } else {
+            pendingPickFolder = true
             audioPermissionLauncher.launch(audioPermission)
         }
     }
@@ -268,7 +295,10 @@ fun PulseApp(
                             currentTrackId = currentTrack?.id,
                             offlineMode = offlineMode,
                             isScanning = scanning,
+                            selectedLocalFolder = selectedLocalFolder,
                             onRequestScan = requestLocalScan,
+                            onPickFolder = requestPickFolder,
+                            onClearFolderFilter = viewModel::clearLocalFolderFilter,
                             onToggleOffline = viewModel::toggleOfflineMode,
                             onOpenSettings = onOpenSettings,
                             onPlay = { track, queue -> viewModel.play(playerConnection, track, queue, "Your Library") },
@@ -280,9 +310,12 @@ fun PulseApp(
                             currentTrackId = currentTrack?.id,
                             offlineMode = offlineMode,
                             isScanning = scanning,
+                            selectedLocalFolder = selectedLocalFolder,
                             onToggleOffline = viewModel::toggleOfflineMode,
                             onClearCache = viewModel::clearDownloads,
                             onRequestScan = requestLocalScan,
+                            onPickFolder = requestPickFolder,
+                            onClearFolderFilter = viewModel::clearLocalFolderFilter,
                             onPlay = { track, queue -> viewModel.play(playerConnection, track, queue, "Offline") },
                             onLike = viewModel::toggleLike,
                             onDownload = viewModel::toggleDownload,

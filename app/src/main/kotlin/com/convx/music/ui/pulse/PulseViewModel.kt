@@ -6,12 +6,16 @@
 package com.convx.music.ui.pulse
 
 import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
 import androidx.annotation.OptIn
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
+import com.convx.music.constants.LocalExcludedFoldersKey
 import com.convx.music.constants.LocalOnlyModeKey
 import com.convx.music.db.MusicDatabase
 import com.convx.music.db.entities.LyricsEntity
@@ -25,8 +29,10 @@ import com.convx.music.playback.queues.ListQueue
 import com.convx.music.playback.queues.YouTubeQueue
 import com.convx.music.playback.removeDownloads
 import com.convx.music.utils.LocalAudioScanner
+import com.convx.music.utils.LocalFolderIndex
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.dataStore
+import com.convx.music.utils.encodeExcludedFolders
 import com.music.innertube.SearchFilter
 import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
@@ -93,6 +99,9 @@ constructor(
 
     private val _lyricsZoom = MutableStateFlow(1f)
     val lyricsZoom: StateFlow<Float> = _lyricsZoom.asStateFlow()
+
+    private val _selectedLocalFolder = MutableStateFlow<String?>(null)
+    val selectedLocalFolder: StateFlow<String?> = _selectedLocalFolder.asStateFlow()
 
     val offlineMode: StateFlow<Boolean> = context.dataStore.data
         .map { it[LocalOnlyModeKey] ?: false }
@@ -306,4 +315,60 @@ constructor(
             }
         }
     }
+
+    /** Restricts local playback to the picked folder (and subfolders) and rescans immediately. */
+    fun selectLocalFolder(uri: Uri) {
+        val keep = treeUriToScannerPath(uri)
+        if (keep == null) {
+            _status.value = "Couldn't read the selected folder"
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _scanning.value = true
+            _status.value = try {
+                val allFolders = LocalFolderIndex.load(context)
+                val excluded = allFolders
+                    .map { it.path }
+                    .filterNot { it == keep || it.startsWith("$keep/") }
+                    .toSet()
+                context.dataStore.edit { it[LocalExcludedFoldersKey] = encodeExcludedFolders(excluded) }
+                _selectedLocalFolder.value = keep
+                val result = LocalAudioScanner.scanAndInsert(context, database)
+                "Playing from ${keep.substringAfterLast('/')} (${result.newSongs} new, ${result.totalFound} total)"
+            } catch (e: Exception) {
+                "Couldn't scan the selected folder"
+            } finally {
+                _scanning.value = false
+            }
+        }
+    }
+
+    /** Clears the single-folder filter so all device audio folders are included again. */
+    fun clearLocalFolderFilter() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _scanning.value = true
+            _status.value = try {
+                context.dataStore.edit { it[LocalExcludedFoldersKey] = "" }
+                _selectedLocalFolder.value = null
+                val result = LocalAudioScanner.scanAndInsert(context, database)
+                "Showing all folders (${result.newSongs} new, ${result.totalFound} total)"
+            } catch (e: Exception) {
+                "Couldn't rescan device audio"
+            } finally {
+                _scanning.value = false
+            }
+        }
+    }
+
+    private fun treeUriToScannerPath(uri: Uri): String? = runCatching {
+        val docId = DocumentsContract.getTreeDocumentId(uri) ?: return null
+        val volume = docId.substringBefore(':')
+        val relative = docId.substringAfter(':', "").trim('/')
+        if (relative.isEmpty()) return null
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> relative
+            volume == "primary" -> "/storage/emulated/0/$relative"
+            else -> "/storage/$volume/$relative"
+        }
+    }.getOrNull()
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
@@ -56,7 +57,10 @@ fun PulseLibraryScreen(
     currentTrackId: String?,
     offlineMode: Boolean,
     isScanning: Boolean,
+    selectedLocalFolder: String?,
     onRequestScan: () -> Unit,
+    onPickFolder: () -> Unit,
+    onClearFolderFilter: () -> Unit,
     onToggleOffline: () -> Unit,
     onOpenSettings: () -> Unit,
     onPlay: (PulseTrack, List<PulseTrack>) -> Unit,
@@ -95,8 +99,8 @@ fun PulseLibraryScreen(
                 if (isScanning) {
                     CircularProgressIndicator(color = PulseGreen, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                 } else {
-                    IconButton(onClick = onRequestScan) {
-                        Icon(Icons.Filled.FolderOpen, contentDescription = "Scan Device", tint = Color.White)
+                    IconButton(onClick = onPickFolder) {
+                        Icon(Icons.Filled.FolderOpen, contentDescription = "Choose Local Folder", tint = Color.White)
                     }
                 }
             }
@@ -106,6 +110,25 @@ fun PulseLibraryScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 filters.forEach { label ->
                     PulsePill(label = label, selected = filter == label) { filter = label }
+                }
+            }
+        }
+
+        if (selectedLocalFolder != null) {
+            item {
+                val folderName = selectedLocalFolder.substringAfterLast('/').ifBlank { selectedLocalFolder }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(PulseCard)
+                        .clickable(onClick = onClearFolderFilter)
+                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = PulseGreen, modifier = Modifier.size(16.dp))
+                    Text("Folder: $folderName", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Filled.Close, contentDescription = "Show all folders", tint = PulseSubtext, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -191,9 +214,12 @@ fun PulseDownloadsScreen(
     currentTrackId: String?,
     offlineMode: Boolean,
     isScanning: Boolean,
+    selectedLocalFolder: String?,
     onToggleOffline: () -> Unit,
     onClearCache: () -> Unit,
     onRequestScan: () -> Unit,
+    onPickFolder: () -> Unit,
+    onClearFolderFilter: () -> Unit,
     onPlay: (PulseTrack, List<PulseTrack>) -> Unit,
     onLike: (PulseTrack) -> Unit,
     onDownload: (PulseTrack) -> Unit,
@@ -241,12 +267,34 @@ fun PulseDownloadsScreen(
                         Text("Clear Cache", color = Color.White)
                     }
                 }
-                TextButton(onClick = onRequestScan, enabled = !isScanning) {
-                    Text(
-                        if (isScanning) "Scanning device…" else "Scan Device for Local Audio",
-                        color = PulseGreen,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onPickFolder, enabled = !isScanning) {
+                        Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = PulseGreen, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Choose Local Folder", color = PulseGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = onRequestScan, enabled = !isScanning) {
+                        Text(
+                            if (isScanning) "Scanning…" else "Scan All",
+                            color = PulseSubtext,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                if (selectedLocalFolder != null) {
+                    val folderName = selectedLocalFolder.substringAfterLast('/').ifBlank { selectedLocalFolder }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(PulseCard)
+                            .clickable(onClick = onClearFolderFilter)
+                            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Only: $folderName", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Filled.Close, contentDescription = "Show all folders", tint = PulseSubtext, modifier = Modifier.size(15.dp))
+                    }
                 }
             }
         }
