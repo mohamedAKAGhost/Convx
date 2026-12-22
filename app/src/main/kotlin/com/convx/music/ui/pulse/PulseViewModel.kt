@@ -91,6 +91,9 @@ constructor(
     private val _waveformMode = MutableStateFlow(false)
     val waveformMode: StateFlow<Boolean> = _waveformMode.asStateFlow()
 
+    private val _lyricsZoom = MutableStateFlow(1f)
+    val lyricsZoom: StateFlow<Float> = _lyricsZoom.asStateFlow()
+
     val offlineMode: StateFlow<Boolean> = context.dataStore.data
         .map { it[LocalOnlyModeKey] ?: false }
         .distinctUntilChanged()
@@ -167,13 +170,43 @@ constructor(
         )
     }
 
-    fun lyrics(id: String?): Flow<String?> = database.lyrics(id).map { entity ->
-        entity?.lyrics
+    fun lyricsLines(id: String?): Flow<List<PulseLyricLine>> = database.lyrics(id).map { entity ->
+        val raw = entity?.lyrics
             ?.takeUnless { it == LyricsEntity.LYRICS_NOT_FOUND || it.isBlank() }
-            ?.lineSequence()
-            ?.map { it.replace(Regex("""\[[^\]]*]"""), "").trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.joinToString("\n")
+            ?: return@map emptyList()
+        parseLrcLines(raw)
+    }
+
+    fun setLyricsZoom(zoom: Float) {
+        _lyricsZoom.value = zoom.coerceIn(0.75f, 1.85f)
+    }
+
+    private fun parseLrcLines(raw: String): List<PulseLyricLine> {
+        val tagRegex = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+        val synced = mutableListOf<PulseLyricLine>()
+        val plain = mutableListOf<PulseLyricLine>()
+        raw.lineSequence().forEach { line ->
+            val matches = tagRegex.findAll(line).toList()
+            val text = line.replace(tagRegex, "").trim()
+            if (text.isEmpty()) return@forEach
+            if (matches.isNotEmpty()) {
+                matches.forEach { m ->
+                    val min = m.groupValues[1].toLongOrNull() ?: 0L
+                    val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                    val fracStr = m.groupValues[3]
+                    val ms = when (fracStr.length) {
+                        1 -> (fracStr.toLongOrNull() ?: 0L) * 100L
+                        2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
+                        3 -> fracStr.toLongOrNull() ?: 0L
+                        else -> 0L
+                    }
+                    synced.add(PulseLyricLine(timeMs = (min * 60_000L) + (sec * 1_000L) + ms, text = text))
+                }
+            } else {
+                plain.add(PulseLyricLine(timeMs = null, text = text))
+            }
+        }
+        return if (synced.isNotEmpty()) synced.sortedBy { it.timeMs } else plain
     }
 
     fun setTab(tab: PulseTab) { _tab.value = tab }

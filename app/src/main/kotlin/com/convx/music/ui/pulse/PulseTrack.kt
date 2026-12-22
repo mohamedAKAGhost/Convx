@@ -42,3 +42,9 @@ fun SongItem.toPulseTrack(): PulseTrack = PulseTrack(
     metadata = toMediaMetadata(),
     source = PulseSource.ONLINE,
 )
+
+/** A single lyric line; [timeMs] is non-null when parsed from synced LRC timestamps. */
+data class PulseLyricLine(
+    val timeMs: Long?,
+    val text: String,
+)

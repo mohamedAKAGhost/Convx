@@ -67,6 +67,7 @@ fun PulseApp(
     val offlineMode by viewModel.offlineMode.collectAsStateWithLifecycle()
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val waveformMode by viewModel.waveformMode.collectAsStateWithLifecycle()
+    val lyricsZoom by viewModel.lyricsZoom.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
 
@@ -162,8 +163,8 @@ fun PulseApp(
         }
     }
 
-    val lyrics by remember(currentTrack?.id) { viewModel.lyrics(currentTrack?.id) }
-        .collectAsStateWithLifecycle(initialValue = null)
+    val lyricsLines by remember(currentTrack?.id) { viewModel.lyricsLines(currentTrack?.id) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val isBuffering = playbackState == Player.STATE_BUFFERING
 
@@ -300,7 +301,9 @@ fun PulseApp(
                     shuffleEnabled = shuffleEnabled,
                     repeatEnabled = repeatMode != Player.REPEAT_MODE_OFF,
                     waveformMode = waveformMode,
-                    lyrics = lyrics,
+                    lyricsLines = lyricsLines,
+                    lyricsZoom = lyricsZoom,
+                    onLyricsZoomChange = viewModel::setLyricsZoom,
                     onCollapse = { playerExpanded = false },
                     onTogglePlay = { playerConnection?.togglePlayPause() },
                     onNext = { playerConnection?.seekToNext() },
